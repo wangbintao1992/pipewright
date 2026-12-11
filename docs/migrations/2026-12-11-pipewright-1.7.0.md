@@ -5,7 +5,7 @@
 - 目标 commit：`cab935d`
 - 迁移范围：`0049_deploy_batches` → `0074_run_concurrency_settings`
 - 待执行迁移：25 条（`0050` – `0074`）
-- 当前状态：**源码已同步、二进制已编译、生产关键数据已备份，服务已恢复运行；尚未替换二进制、未执行迁移**
+- 当前状态：**已完成升级并启动；生产版本 `1.7.0`，schema `0074`；已配置从自有仓库检查更新**
 
 ---
 
@@ -164,27 +164,93 @@ credentials = 4
 
 ---
 
-## 5. 待执行步骤（需要单独确认）
+## 5. 替换与启动（已完成）
 
-1. 再次确认活跃运行数为 0
-2. 停止 `pipewright.service`
-3. 将 `/opt/pipewright/pipewright/pipewright` 安装到 `/usr/local/bin/pipewright`
-4. 启动服务
-5. 验证：
-   - `pipewright --version` = `1.7.0`
-   - schema 最大迁移 = `0074_run_concurrency_settings`
-   - `project_tags` / `run_concurrency_settings` 表存在
-   - 项目、运行历史、凭据可读
-   - 设置页出现「流水线并发」
-6. 失败回滚：恢复旧二进制 + 升级前数据库备份
+升级前再次确认活跃运行数为 0，然后执行：
+
+```text
+停止 pipewright.service
+→ 生成 fresh DB 备份
+→ 写入 PIPEWRIGHT_RELEASE_REPO
+→ 安装 1.7.0 二进制
+→ 启动服务
+```
+
+fresh 备份目录：
+
+```text
+/root/pipewright-backup-pre-1.7.0-20261211-184600
+```
+
+升级结果：
+
+```text
+pipewright 1.7.0 (commit cab935d, go1.26.11, linux/amd64)
+pipewright.service: active
+/healthz: {"status":"ok"}
+```
+
+数据库验证：
+
+```text
+PRAGMA quick_check = ok
+schema = 73 / 0074_run_concurrency_settings
+projects = 22
+pipeline_runs = 937
+credentials = 4
+表：project_tags, run_concurrency_settings
+```
+
+启动日志无迁移错误，服务正常监听 `:8080`。
 
 ---
 
-## 6. 风险提示
+## 6. 自更新 Release 源
+
+生产环境已增加：
+
+```text
+PIPEWRIGHT_RELEASE_REPO=wangbintao1992/pipewright
+```
+
+Git remote 也确认指向：
+
+```text
+git@github.com:wangbintao1992/pipewright.git
+```
+
+之后发布带 `checksums.txt` 的正式 Release，即可从自有仓库检查更新。
+
+---
+
+## 7. 回滚
+
+如需回滚 1.6.2：
+
+```bash
+sudo systemctl stop pipewright
+sudo rm -f /var/lib/pipewright/pipewright.db \
+           /var/lib/pipewright/pipewright.db-wal \
+           /var/lib/pipewright/pipewright.db-shm
+sudo cp -a /root/pipewright-backup-pre-1.7.0-20261211-184600/pipewright.db \
+  /var/lib/pipewright/pipewright.db
+sudo install -m 0755 \
+  /root/pipewright-backup-pre-1.7.0-20261211-184600/pipewright-1.6.2 \
+  /usr/local/bin/pipewright
+sudo cp -a /root/pipewright-backup-pre-1.7.0-20261211-184600/pipewright.env.before \
+  /etc/pipewright/pipewright.env
+sudo systemctl start pipewright
+```
+
+回滚会丢失升级后产生的运行记录和配置变更。
+
+---
+
+## 8. 风险提示
 
 - 25 条迁移跨度较大
 - `0062_platform_signin` 可能要求用户重新登录
 - 必须保留 `/etc/pipewright/pipewright.env` 中的 master key
 - SQLite 为 WAL 模式，备份必须包含 WAL/SHM 或使用 backup API
 - 重启 `:8080` 期间会出现短暂 502
-- 当前文档记录到“备份完成、服务恢复”；部署结果需在部署后补充
+- 当前文档记录到“升级完成、服务恢复”；后续升级结果需继续补充
