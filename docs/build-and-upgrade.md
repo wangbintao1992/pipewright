@@ -305,3 +305,9 @@ sudo chown -R root:root /var/lib/pipewright
 2. 查看 `journalctl -u pipewright -n 200 --no-pager`
 3. 用备份恢复数据库
 4. 换回旧二进制确认服务可用，再排查迁移问题
+
+---
+
+## 8. 迁移记录
+
+- [2026-12-11 Pipewright 1.7.0 生产迁移](migrations/2026-12-11-pipewright-1.7.0.md)
