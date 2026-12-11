@@ -56,3 +56,6 @@
 
 # Local controller identity / runtime journals (never source)
 /.pipewright/
+
+# Local agent skills may contain private production connection details
+/.opencode/
