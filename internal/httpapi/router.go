@@ -141,6 +141,7 @@ type options struct {
 	customNodes            library.CustomNodeService
 	artifactStore          *artifactstore.Store
 	retention              *retention.Service
+	runConcurrency         *run.GlobalConcurrencyService
 	proxy                  proxy.Service
 	dnsProviders           dnsprovider.Service
 	previewEnvs            PreviewService
@@ -380,6 +381,12 @@ func WithNotifications(s notify.Service) Option {
 // 不传则相关端点返回 503。
 func WithRetention(s *retention.Service) Option {
 	return func(o *options) { o.retention = s }
+}
+
+// WithRunConcurrency 注入全局流水线并发设置,挂载 /api/settings/run-concurrency
+// (GET auth;PUT auth + CSRF;仅实例管理员可读写)。
+func WithRunConcurrency(s *run.GlobalConcurrencyService) Option {
+	return func(o *options) { o.runConcurrency = s }
 }
 
 // WithProxy 注入自动 HTTPS + 域名反向代理服务(R1),挂载 /api/proxy/routes* 路由
@@ -892,6 +899,11 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 		// 运行数据保留策略(全局)。GET 过 auth;PUT 写方法过 auth + CSRF。
 		ar.Get("/retention/config", makeGetRetentionConfigHandler(o.retention))
 		ar.Put("/retention/config", makeSetRetentionConfigHandler(o.retention))
+
+		// 全局流水线并发上限(运行时生效)。GET 过 auth;PUT 写方法过 auth + CSRF;
+		// 服务层仅允许实例管理员读写,保存后立即唤醒 worker pool。
+		ar.Get("/settings/run-concurrency", makeGetRunConcurrencyHandler(o.runConcurrency))
+		ar.Put("/settings/run-concurrency", makeSetRunConcurrencyHandler(o.runConcurrency, aud))
 
 		// 自动 HTTPS + 域名反向代理(R1):路由 CRUD;经已装配的 target.Service 在目标主机上编排
 		// Caddy(渲染 Caddyfile + reload),Caddy 自动经 Let's Encrypt(HTTP-01)签发/续期证书。

@@ -696,6 +696,10 @@ func runPlatform() (restart func()) {
 			log.Printf("[run] Warning: invalid PIPEWRIGHT_MAX_CONCURRENT=%q (must be a positive integer); ignoring", v)
 		}
 	}
+	globalConcurrencySvc, err := run.NewGlobalConcurrencyService(st.DB, maxConcurrent)
+	if err != nil {
+		log.Fatalf("global concurrency: %v", err)
+	}
 
 	pool := run.NewWorkerPool(runSvc,
 		append(runnerOpts,
@@ -705,11 +709,13 @@ func runPlatform() (restart func()) {
 			run.WithLogMaskerFunc(secretSrc.MaskerForRun),
 			// best-effort 终态钩子(通知 + 可选 PR 状态回写)。未配路由的事件不发送;绝不阻断 run 终态。
 			run.WithNotifyHook(terminalHook),
-			// 并发/队列控制(FR-8-10):全局上限 + 项目级上限准入。
+			// 并发/队列控制(FR-8-10):全局上限(可运行时调整)+ 项目级上限准入。
 			run.WithMaxConcurrent(maxConcurrent),
+			run.WithGlobalLimitProvider(globalConcurrencySvc.EffectiveLimit),
 			run.WithConcurrencyLimits(concurrencySvc),
 		)...,
 	)
+	globalConcurrencySvc.SetOnChange(pool.Wake)
 	recoveryCtx, recoveryCancel := context.WithTimeout(context.Background(), 90*time.Second)
 	if err := kubernetesController.RecoverSettled(recoveryCtx, kubernetesProcessGuard.DepartedOwners()); err != nil {
 		log.Printf("[kubernetes] previous controller recovery incomplete; affected holds remain blocked")
@@ -891,7 +897,7 @@ func runPlatform() (restart func()) {
 	go terminalManager.Run(terminalCtx)
 	srv := &http.Server{
 		Addr:              cfg.Addr,
-		Handler:           access.Guard(httpapi.New(webFS, access.authenticator, httpapi.WithTenancyAccounts(access.accounts), httpapi.WithTenancyRepository(access.repository), httpapi.WithDatabaseMigration(migrationRuntime), httpapi.WithSelfUpdate(selfUpdater), httpapi.WithReleaseSources(releaseSources, releaseSourceSettings), httpapi.WithKubernetes(kubernetesSvc, kubernetesController), httpapi.WithKubernetesReleases(kubernetesReleases, kubernetesProcessOwner), httpapi.WithKubernetesRollback((kubernetesRollbackCoordinator{db: st.DB, releases: kubernetesSvc, controller: kubernetesReleases, retries: retrySvc, runs: runSvc, targets: targetSvc, owner: kubernetesProcessOwner}).Start), httpapi.WithOnboarding(onboarding.New(st.DB, onboardingCapabilities)), httpapi.WithVault(credVault), httpapi.WithProjects(projectSvc), httpapi.WithProjectDisplayMode(st.DB), httpapi.WithWorkspace(workspaceSvc), httpapi.WithProductReleases(productReleases), httpapi.WithTriggers(triggerSvc), httpapi.WithPipelines(pipelineSvc), httpapi.WithPipelineSettings(pipelineSettingsSvc), httpapi.WithRuns(runSvc, pool), httpapi.WithRunRetry(retrySvc), httpapi.WithWebhooks(webhookReceiver), httpapi.WithAudit(auditRec), legacyAccountOption, httpapi.WithPlatformLogin(platformLogin), httpapi.WithAISettings(aiSvc), httpapi.WithAIGenerate(repoAnalyzer), httpapi.WithRunDiff(runDiffer), httpapi.WithSource(sourceReader), httpapi.WithRefs(refsLister), httpapi.WithArtifactStore(artStore), httpapi.WithServers(targetSvc), httpapi.WithTerminalHTTP(terminalManager), httpapi.WithRunnerConfig(runnerSvc), httpapi.WithDeploy(deploySvc), httpapi.WithReleaseGuard(guardSvc), httpapi.WithNotifications(notifySvc), httpapi.WithRetention(retentionSvc), httpapi.WithProxy(proxySvc), httpapi.WithDNSProviders(dnsSvc), httpapi.WithPreviewEnvs(previewSvc), httpapi.WithDiagnosisFeedback(feedbackSvc), httpapi.WithAnomaly(anomalySvc), httpapi.WithAnomalyConfig(int(anomalyInterval.Seconds()), int(anomalyCooldown.Seconds())), httpapi.WithMetricsHistory(metricsHist), httpapi.WithSecretSource(secretSrc), httpapi.WithOAuth(oauthSvc), httpapi.WithCron(cronSvc), httpapi.WithChain(chainSvc), httpapi.WithApprovals(approvalCoord, approvalStore), httpapi.WithApprovalLinks(approvalSigner), httpapi.WithConcurrency(concurrencySvc), httpapi.WithParameters(parameterSvc), httpapi.WithPromotion(promotionStore), httpapi.WithEnvironments(environmentsSvc), httpapi.WithDoraMetrics(doraMetricsSvc), httpapi.WithTemplates(templateSvc), httpapi.WithVariableGroups(varGroupSvc), httpapi.WithCustomNodes(customNodeSvc), httpapi.WithOpsChat(opsChatSvc), httpapi.WithMCP(mcpHandler, mcpTokens), httpapi.WithConfigManagement(st.DB, configDrafts, configApplyEnabled))),
+		Handler:           access.Guard(httpapi.New(webFS, access.authenticator, httpapi.WithTenancyAccounts(access.accounts), httpapi.WithTenancyRepository(access.repository), httpapi.WithDatabaseMigration(migrationRuntime), httpapi.WithSelfUpdate(selfUpdater), httpapi.WithReleaseSources(releaseSources, releaseSourceSettings), httpapi.WithKubernetes(kubernetesSvc, kubernetesController), httpapi.WithKubernetesReleases(kubernetesReleases, kubernetesProcessOwner), httpapi.WithKubernetesRollback((kubernetesRollbackCoordinator{db: st.DB, releases: kubernetesSvc, controller: kubernetesReleases, retries: retrySvc, runs: runSvc, targets: targetSvc, owner: kubernetesProcessOwner}).Start), httpapi.WithOnboarding(onboarding.New(st.DB, onboardingCapabilities)), httpapi.WithVault(credVault), httpapi.WithProjects(projectSvc), httpapi.WithProjectDisplayMode(st.DB), httpapi.WithWorkspace(workspaceSvc), httpapi.WithProductReleases(productReleases), httpapi.WithTriggers(triggerSvc), httpapi.WithPipelines(pipelineSvc), httpapi.WithPipelineSettings(pipelineSettingsSvc), httpapi.WithRuns(runSvc, pool), httpapi.WithRunRetry(retrySvc), httpapi.WithWebhooks(webhookReceiver), httpapi.WithAudit(auditRec), legacyAccountOption, httpapi.WithPlatformLogin(platformLogin), httpapi.WithAISettings(aiSvc), httpapi.WithAIGenerate(repoAnalyzer), httpapi.WithRunDiff(runDiffer), httpapi.WithSource(sourceReader), httpapi.WithRefs(refsLister), httpapi.WithArtifactStore(artStore), httpapi.WithServers(targetSvc), httpapi.WithTerminalHTTP(terminalManager), httpapi.WithRunnerConfig(runnerSvc), httpapi.WithDeploy(deploySvc), httpapi.WithReleaseGuard(guardSvc), httpapi.WithNotifications(notifySvc), httpapi.WithRetention(retentionSvc), httpapi.WithRunConcurrency(globalConcurrencySvc), httpapi.WithProxy(proxySvc), httpapi.WithDNSProviders(dnsSvc), httpapi.WithPreviewEnvs(previewSvc), httpapi.WithDiagnosisFeedback(feedbackSvc), httpapi.WithAnomaly(anomalySvc), httpapi.WithAnomalyConfig(int(anomalyInterval.Seconds()), int(anomalyCooldown.Seconds())), httpapi.WithMetricsHistory(metricsHist), httpapi.WithSecretSource(secretSrc), httpapi.WithOAuth(oauthSvc), httpapi.WithCron(cronSvc), httpapi.WithChain(chainSvc), httpapi.WithApprovals(approvalCoord, approvalStore), httpapi.WithApprovalLinks(approvalSigner), httpapi.WithConcurrency(concurrencySvc), httpapi.WithParameters(parameterSvc), httpapi.WithPromotion(promotionStore), httpapi.WithEnvironments(environmentsSvc), httpapi.WithDoraMetrics(doraMetricsSvc), httpapi.WithTemplates(templateSvc), httpapi.WithVariableGroups(varGroupSvc), httpapi.WithCustomNodes(customNodeSvc), httpapi.WithOpsChat(opsChatSvc), httpapi.WithMCP(mcpHandler, mcpTokens), httpapi.WithConfigManagement(st.DB, configDrafts, configApplyEnabled))),
 		ReadHeaderTimeout: 10 * time.Second,
 		ReadTimeout:       30 * time.Second,
 		// WriteTimeout 置 0:SSE 长连接(/api/runs/{id}/events)不可被写超时切断;

@@ -10,6 +10,11 @@ import { i18n, SUPPORTED_LOCALES } from '../../i18n'
 const mocks = vi.hoisted(() => ({ current: vi.fn(), get: vi.fn(), start: vi.fn(), resume: vi.fn(), version: vi.fn(), check: vi.fn(), sourceGet: vi.fn(), sourceSet: vi.fn() }))
 vi.mock('../../api/version', () => ({ getCurrentUpdateTask: mocks.current, getUpdateTask: mocks.get, startUpdateTask: mocks.start, resumeUpdateTask: mocks.resume, getVersion: mocks.version, checkUpdate: mocks.check, getReleaseSourceSettings: mocks.sourceGet, setReleaseSourceSettings: mocks.sourceSet }))
 vi.mock('../../api/retention', () => ({ getRetentionConfig: vi.fn(async () => ({ enabled: false, keepPerProject: 0, maxAgeDays: 0 })), setRetentionConfig: vi.fn() }))
+vi.mock('../../api/runConcurrency', () => ({
+  RUN_CONCURRENCY_MAX: 128,
+  getRunConcurrency: vi.fn(async () => ({ maxConcurrent: 0, effectiveMaxConcurrent: 4, source: 'default', running: 0, queued: 0 })),
+  saveRunConcurrency: vi.fn(async (input: { maxConcurrent: number }) => ({ maxConcurrent: input.maxConcurrent, effectiveMaxConcurrent: input.maxConcurrent || 4, source: input.maxConcurrent ? 'custom' : 'default', running: 0, queued: 0 })),
+}))
 const wrappers: VueWrapper[] = []
 const sourceConfig = (source: 'github' | 'gitee' = 'github', revision = 1, giteeAvailable = true) => ({ source, revision, sources: [
  { id: 'github', name: 'GitHub', repository: 'owner/repo', available: true },

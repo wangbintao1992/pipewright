@@ -15,6 +15,7 @@ import {useSessionStore} from '../../stores/session'
 import { getVersion, checkUpdate } from '../../api/version'
 import type { VersionInfo, UpdateInfo, ReleaseSource } from '../../api/version'
 import { getRetentionConfig, setRetentionConfig, type RetentionConfig } from '../../api/retention'
+import { getRunConcurrency, saveRunConcurrency, RUN_CONCURRENCY_MAX, type RunConcurrencyConfig } from '../../api/runConcurrency'
 import { HttpError } from '../../api/http'
 import AppButton from '../../components/ui/AppButton.vue'
 import AppSelect from '../../components/ui/AppSelect.vue'
@@ -39,6 +40,7 @@ const showNotes = ref(false)
 const session=useSessionStore()
 const scope=useAuthorizedRequestScope({action:'system.manage',resourceId:'instance'},()=>{
  version.value=null;update.value=null;checkState.value='idle';checkError.value='';rt.value={enabled:false,keepPerProject:0,maxAgeDays:0};rtSaved.value=false;disposed=true;checkController?.abort()
+ rc.value={maxConcurrent:0,effectiveMaxConcurrent:4,source:'default',running:0,queued:0};rcLoading.value=true;rcSaving.value=false;rcSaved.value=false;rcError.value='';rcCustom.value=false;rcValue.value=4
 })
 const { settings: sourceSettings, draft: sourceDraft, loading: sourceLoading, saving: sourceSaving, saved: sourceSaved,
   error: sourceError, needsReload: sourceNeedsReload, dirty: sourceDirty, canSave: sourceCanSave,
@@ -213,6 +215,64 @@ async function copyCommand(): Promise<void> {
   }
 }
 
+// ─── 全局流水线并发 ───────────────────────────────────────────────────────────
+const rc = ref<RunConcurrencyConfig>({ maxConcurrent: 0, effectiveMaxConcurrent: 4, source: 'default', running: 0, queued: 0 })
+const rcLoading = ref(true)
+const rcSaving = ref(false)
+const rcSaved = ref(false)
+const rcError = ref('')
+const rcCustom = ref(false)
+const rcValue = ref(4)
+
+const rcSourceLabel = computed(() => {
+  const key = rc.value.source === 'custom' ? 'Custom' : rc.value.source === 'environment' ? 'Env' : 'Default'
+  return t(`settingsSystem.runConcurrencySource${key}`)
+})
+
+function applyRunConcurrency(cfg: RunConcurrencyConfig): void {
+  rc.value = cfg
+  rcCustom.value = cfg.maxConcurrent > 0
+  rcValue.value = cfg.maxConcurrent > 0 ? cfg.maxConcurrent : cfg.effectiveMaxConcurrent
+}
+
+async function loadRunConcurrency(): Promise<void> {
+  if (!scope.active()) return
+  rcLoading.value = true
+  try {
+    applyRunConcurrency(await scope.run(() => getRunConcurrency(scope.requestOptions)))
+  } catch {
+    if (!scope.active()) return
+    rcError.value = t('settingsSystem.runConcurrencyLoadFailed')
+  } finally {
+    rcLoading.value = false
+  }
+}
+
+async function saveRunConcurrencyConfig(): Promise<void> {
+  if (!scope.active() || rcSaving.value) return
+  const value = Math.floor(Number(rcValue.value) || 0)
+  if (rcCustom.value && (value < 1 || value > RUN_CONCURRENCY_MAX)) {
+    rcError.value = t('settingsSystem.runConcurrencyInvalid', { max: RUN_CONCURRENCY_MAX })
+    return
+  }
+  rcSaving.value = true
+  rcSaved.value = false
+  rcError.value = ''
+  try {
+    const saved = await scope.run(() => saveRunConcurrency({ maxConcurrent: rcCustom.value ? value : 0 }, scope.requestOptions))
+    applyRunConcurrency(saved)
+    rcSaved.value = true
+    setTimeout(() => { rcSaved.value = false }, 2000)
+  } catch (err) {
+    if (!scope.active()) return
+    rcError.value = err instanceof HttpError && err.apiError?.code === 'invalid_concurrency'
+      ? t('settingsSystem.runConcurrencyInvalid', { max: RUN_CONCURRENCY_MAX })
+      : t('settingsSystem.runConcurrencySaveFailed')
+  } finally {
+    rcSaving.value = false
+  }
+}
+
 // ─── 运行数据保留策略 ─────────────────────────────────────────────────────────
 const rt = ref<RetentionConfig>({ enabled: false, keepPerProject: 0, maxAgeDays: 0 })
 const rtLoading = ref(true)
@@ -256,6 +316,7 @@ async function saveRetention(): Promise<void> {
 
 onMounted(() => {
   void loadVersion()
+  void loadRunConcurrency()
   void loadRetention()
 })
 </script>
@@ -432,6 +493,66 @@ onMounted(() => {
         </div>
       </article>
     </transition>
+
+    <!-- 全局流水线并发上限 -->
+    <article class="sys-panel rc-panel">
+      <span class="sys-accent" aria-hidden="true" />
+      <div class="rt-head">
+        <div class="rt-head-text">
+          <h3 class="rt-title">{{ t('settingsSystem.runConcurrencyTitle') }}</h3>
+          <p class="rt-sub">{{ t('settingsSystem.runConcurrencySub') }}</p>
+        </div>
+        <button type="button" class="rc-refresh" :disabled="rcLoading" @click="loadRunConcurrency">
+          ↻ {{ t('settingsSystem.runConcurrencyRefresh') }}
+        </button>
+      </div>
+
+      <div class="rc-stats">
+        <div class="rc-stat">
+          <span class="rc-stat-label">{{ t('settingsSystem.runConcurrencyRunning') }}</span>
+          <strong class="rc-stat-value">{{ rc.running }}</strong>
+        </div>
+        <div class="rc-stat">
+          <span class="rc-stat-label">{{ t('settingsSystem.runConcurrencyQueued') }}</span>
+          <strong class="rc-stat-value">{{ rc.queued }}</strong>
+        </div>
+        <div class="rc-stat">
+          <span class="rc-stat-label">{{ t('settingsSystem.runConcurrencyEffective') }}</span>
+          <strong class="rc-stat-value">{{ rc.effectiveMaxConcurrent }}</strong>
+          <span class="rc-stat-source">{{ rcSourceLabel }}</span>
+        </div>
+      </div>
+
+      <div class="rc-modes" role="radiogroup" :aria-label="t('settingsSystem.runConcurrencyTitle')">
+        <label class="rc-mode">
+          <input type="radio" :value="false" v-model="rcCustom" :disabled="rcLoading || rcSaving" />
+          <span>{{ t('settingsSystem.runConcurrencyFollowDefault') }}</span>
+        </label>
+        <label class="rc-mode">
+          <input type="radio" :value="true" v-model="rcCustom" :disabled="rcLoading || rcSaving" />
+          <span>{{ t('settingsSystem.runConcurrencyCustom') }}</span>
+          <input
+            class="rt-input rc-number mono"
+            type="number"
+            min="1"
+            :max="RUN_CONCURRENCY_MAX"
+            step="1"
+            v-model.number="rcValue"
+            :disabled="rcLoading || rcSaving || !rcCustom"
+          />
+        </label>
+      </div>
+
+      <p class="rt-hint">{{ t('settingsSystem.runConcurrencyHint', { max: RUN_CONCURRENCY_MAX }) }}</p>
+
+      <div class="rt-actions">
+        <span v-if="rcSaved" class="rt-saved" role="status">{{ t('settingsSystem.runConcurrencySaved') }}</span>
+        <span v-if="rcError" class="rt-err" role="alert">{{ rcError }}</span>
+        <AppButton variant="primary" :loading="rcSaving" :disabled="rcLoading" @click="saveRunConcurrencyConfig">
+          {{ t('settingsSystem.runConcurrencySave') }}
+        </AppButton>
+      </div>
+    </article>
 
     <!-- 运行数据保留 / 清理 -->
     <article class="sys-panel">
@@ -994,6 +1115,78 @@ onMounted(() => {
   .sys-upgrade-icon,
   .sys-pill-dot {
     animation: none;
+  }
+}
+
+/* ─── 全局流水线并发 ─────────────────────────────────────────────────────────── */
+.rc-refresh {
+  flex: none;
+  border: 1px solid var(--color-border);
+  background: var(--color-inset);
+  color: var(--color-dim);
+  border-radius: var(--radius-sm);
+  padding: 5px 10px;
+  font-size: 12px;
+  cursor: pointer;
+}
+.rc-refresh:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+.rc-refresh:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.rc-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+}
+.rc-stat {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  min-width: 0;
+  padding: 10px 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-inset);
+}
+.rc-stat-label {
+  font-size: 12px;
+  color: var(--color-faint);
+}
+.rc-stat-value {
+  font-size: 1.25rem;
+  line-height: 1.2;
+  color: var(--color-text);
+}
+.rc-stat-source {
+  font-size: 11px;
+  color: var(--color-faint);
+}
+.rc-modes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+.rc-mode {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  font-size: 13px;
+  color: var(--color-dim);
+}
+.rc-mode input[type='radio'] {
+  accent-color: var(--color-primary);
+}
+.rc-number {
+  width: 92px;
+  flex: none;
+}
+@media (max-width: 560px) {
+  .rc-stats {
+    grid-template-columns: 1fr;
   }
 }
 

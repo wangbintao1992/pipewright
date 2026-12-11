@@ -48,7 +48,9 @@ type WorkerPool struct {
 	signal chan struct{}
 
 	// globalLimit 是全局同时 running 上限(PIPEWRIGHT_MAX_CONCURRENT;<1 时回落 workers)。
-	globalLimit int
+	// globalLimitFn 非 nil 时优先(运行时可变的全局设置;读 atomic,不触库)。
+	globalLimit   int
+	globalLimitFn func() int
 	// limits 查项目级并发上限(nil 则仅受全局上限约束);经接口解耦,pool 不直接触库。
 	limits ConcurrencyLimits
 
@@ -110,6 +112,16 @@ func WithMaxConcurrent(n int) PoolOption {
 	return func(p *WorkerPool) {
 		if n > 0 {
 			p.globalLimit = n
+		}
+	}
+}
+
+// WithGlobalLimitProvider 注入运行时可变的全局上限读取函数(优先于 WithMaxConcurrent)。
+// 实现必须无阻塞(通常是 atomic 读);保存设置后调用 Wake 立即重扫队列。
+func WithGlobalLimitProvider(fn func() int) PoolOption {
+	return func(p *WorkerPool) {
+		if fn != nil {
+			p.globalLimitFn = fn
 		}
 	}
 }
@@ -322,7 +334,7 @@ func (p *WorkerPool) takeAdmissible() (string, string, bool) {
 	if p.stopped {
 		return "", "", false
 	}
-	if p.globalInflight >= p.globalLimit {
+	if p.globalInflight >= p.effectiveGlobalLimit() {
 		return "", "", false
 	}
 	for i, runID := range p.pending {
@@ -355,6 +367,24 @@ func (p *WorkerPool) limitFor(projectID string) int {
 		return 0
 	}
 	return p.limits.LimitFor(context.Background(), projectID)
+}
+
+// effectiveGlobalLimit 返回当前全局上限;provider 返回值 <=0 时回落到静态值。
+func (p *WorkerPool) effectiveGlobalLimit() int {
+	if p.globalLimitFn != nil {
+		if n := p.globalLimitFn(); n > 0 {
+			return n
+		}
+	}
+	if p.globalLimit > 0 {
+		return p.globalLimit
+	}
+	return p.workers
+}
+
+// Wake 唤醒 dispatcher 重扫待调度队列(供全局上限调大/设置保存后立即补调度)。
+func (p *WorkerPool) Wake() {
+	p.wake()
 }
 
 // release 在某运行收尾后释放全局 + 项目级计数,并唤醒 dispatcher 重扫(空出的槽位让排队者递补)。

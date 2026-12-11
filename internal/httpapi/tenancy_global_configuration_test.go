@@ -13,6 +13,7 @@ import (
 	"github.com/huangchengsir/pipewright/internal/oauth"
 	"github.com/huangchengsir/pipewright/internal/releasesource"
 	"github.com/huangchengsir/pipewright/internal/retention"
+	"github.com/huangchengsir/pipewright/internal/run"
 	"github.com/huangchengsir/pipewright/internal/storetest"
 	"github.com/huangchengsir/pipewright/internal/tenancy"
 	"github.com/huangchengsir/pipewright/internal/vault"
@@ -66,6 +67,10 @@ func TestGlobalConfigurationHTTPAndDomainAuthorization(t *testing.T) {
 	ais := ai.New(db, v, client)
 	oas := oauth.New(db, v, client)
 	rs := retention.NewService(db)
+	gc, gcErr := run.NewGlobalConcurrencyService(db, 0)
+	if gcErr != nil {
+		t.Fatal(gcErr)
+	}
 	sourceCatalog := releasesource.New()
 	sources := releasesource.NewSettings(db, sourceCatalog)
 	if e := auth.NewService(db, nil).Bootstrap("admin", "global-http-password"); e != nil {
@@ -119,7 +124,7 @@ func TestGlobalConfigurationHTTPAndDomainAuthorization(t *testing.T) {
 		func() error { _, e := migration.Abort(user, "missing", 1); return e }, func() error { _, e := sources.Get(user); return e }, func() error {
 			_, e := sources.Save(user, releasesource.SettingsInput{Source: releasesource.GitHub, ExpectedRevision: 1})
 			return e
-		}, func() error { _, e := rs.ReadConfiguration(user); return e }, func() error { return rs.SetConfig(user, retention.Config{Enabled: true}) }, func() error { _, e := ais.Get(user); return e }, func() error { _, e := ais.Save(user, aIn); return e }, func() error { _, e := ais.Test(user, ai.TestInput{}); return e }, func() error { _, e := ais.(ai.ModelLister).Models(user, ai.TestInput{}); return e }, func() error { _, e := oas.ListApps(user); return e }, func() error { _, e := oas.SaveApp(user, oIn); return e }} {
+		}, func() error { _, e := rs.ReadConfiguration(user); return e }, func() error { return rs.SetConfig(user, retention.Config{Enabled: true}) }, func() error { _, e := gc.ReadConfiguration(user); return e }, func() error { _, e := gc.Save(user, 4); return e }, func() error { _, e := ais.Get(user); return e }, func() error { _, e := ais.Save(user, aIn); return e }, func() error { _, e := ais.Test(user, ai.TestInput{}); return e }, func() error { _, e := ais.(ai.ModelLister).Models(user, ai.TestInput{}); return e }, func() error { _, e := oas.ListApps(user); return e }, func() error { _, e := oas.SaveApp(user, oIn); return e }} {
 		if e := fn(); !errors.Is(e, tenancy.ErrForbidden) {
 			t.Fatal("domain permission", e)
 		}
@@ -127,7 +132,7 @@ func TestGlobalConfigurationHTTPAndDomainAuthorization(t *testing.T) {
 	if calls != 0 {
 		t.Fatal("denied domain called network")
 	}
-	router := New(testWebFSAuth(), tenancy.NewAuthenticator(accounts, mode.Epoch), WithTenancyAccounts(accounts), WithAISettings(ais), WithOAuth(oas), WithVault(v), WithRetention(rs), WithReleaseSources(sourceCatalog, sources), WithDatabaseMigration(migration))
+	router := New(testWebFSAuth(), tenancy.NewAuthenticator(accounts, mode.Epoch), WithTenancyAccounts(accounts), WithAISettings(ais), WithOAuth(oas), WithVault(v), WithRetention(rs), WithRunConcurrency(gc), WithReleaseSources(sourceCatalog, sources), WithDatabaseMigration(migration))
 	token, csrf := login.Token, login.CSRFToken
 	request := func(method, path, body string, withCSRF bool) *httptest.ResponseRecorder {
 		r := httptest.NewRequest(method, path, strings.NewReader(body))
@@ -143,7 +148,7 @@ func TestGlobalConfigurationHTTPAndDomainAuthorization(t *testing.T) {
 	}
 	aBody := `{"provider":"openai","baseUrl":"` + fixtureBase + `","model":"fixture","apiKey":"synthetic-settings-secret","enabled":true}`
 	oBody := `{"clientId":"fixture","clientSecret":"synthetic-settings-secret","enabled":true}`
-	for _, tc := range []struct{ method, path, body string }{{"GET", "/api/settings/database", ""}, {"POST", "/api/settings/database/test-connection", `{"driver":"postgres","host":"must-not-connect"}`}, {"POST", "/api/settings/database/preflight", "{}"}, {"POST", "/api/settings/database/start", `{"taskId":"missing","revision":1}`}, {"POST", "/api/settings/database/abort", `{"taskId":"missing","revision":1}`}, {"GET", "/api/version/check", ""}, {"GET", "/api/version/source-settings", ""}, {"PUT", "/api/version/source-settings", `{"source":"github","expectedRevision":1}`}, {"POST", "/api/version/update", "{}"}, {"POST", "/api/version/update-tasks", "{}"}, {"GET", "/api/version/update-tasks/current", ""}, {"GET", "/api/version/update-tasks/unknown", ""}, {"POST", "/api/version/update-tasks/unknown/resume", "{}"}, {"GET", "/api/retention/config", ""}, {"PUT", "/api/retention/config", `{"enabled":true,"keepPerProject":2}`}, {"GET", "/api/settings/ai", ""}, {"PUT", "/api/settings/ai", aBody}, {"POST", "/api/settings/ai/test", "{}"}, {"POST", "/api/settings/ai/models", "{}"}, {"GET", "/api/oauth/apps", ""}, {"PUT", "/api/oauth/apps/github", oBody}} {
+	for _, tc := range []struct{ method, path, body string }{{"GET", "/api/settings/database", ""}, {"POST", "/api/settings/database/test-connection", `{"driver":"postgres","host":"must-not-connect"}`}, {"POST", "/api/settings/database/preflight", "{}"}, {"POST", "/api/settings/database/start", `{"taskId":"missing","revision":1}`}, {"POST", "/api/settings/database/abort", `{"taskId":"missing","revision":1}`}, {"GET", "/api/version/check", ""}, {"GET", "/api/version/source-settings", ""}, {"PUT", "/api/version/source-settings", `{"source":"github","expectedRevision":1}`}, {"POST", "/api/version/update", "{}"}, {"POST", "/api/version/update-tasks", "{}"}, {"GET", "/api/version/update-tasks/current", ""}, {"GET", "/api/version/update-tasks/unknown", ""}, {"POST", "/api/version/update-tasks/unknown/resume", "{}"}, {"GET", "/api/retention/config", ""}, {"PUT", "/api/retention/config", `{"enabled":true,"keepPerProject":2}`}, {"GET", "/api/settings/run-concurrency", ""}, {"PUT", "/api/settings/run-concurrency", `{"maxConcurrent":4}`}, {"GET", "/api/settings/ai", ""}, {"PUT", "/api/settings/ai", aBody}, {"POST", "/api/settings/ai/test", "{}"}, {"POST", "/api/settings/ai/models", "{}"}, {"GET", "/api/oauth/apps", ""}, {"PUT", "/api/oauth/apps/github", oBody}} {
 		w := request(tc.method, tc.path, tc.body, true)
 		if w.Code != 403 {
 			t.Fatalf("%s: %d %s", tc.path, w.Code, w.Body.String())
@@ -190,6 +195,18 @@ func TestGlobalConfigurationHTTPAndDomainAuthorization(t *testing.T) {
 	}
 	if cfg, err := rs.ReadConfiguration(adminCtx); err != nil || !cfg.Enabled || cfg.KeepPerProject != 2 || cfg.MaxAgeDays != 0 {
 		t.Fatal("retention normalization", cfg, err)
+	}
+	if w := request("PUT", "/api/settings/run-concurrency", `{"maxConcurrent":6}`, true); w.Code != 200 {
+		t.Fatal("run concurrency save", w.Code, w.Body.String())
+	}
+	if got := gc.EffectiveLimit(); got != 6 {
+		t.Fatalf("run concurrency effective=%d want 6", got)
+	}
+	if w := request("PUT", "/api/settings/run-concurrency", `{"maxConcurrent":6}`, false); w.Code != 403 {
+		t.Fatal("run concurrency CSRF", w.Code)
+	}
+	if w := request("PUT", "/api/settings/run-concurrency", `{"maxConcurrent":129}`, true); w.Code != 422 {
+		t.Fatal("run concurrency invalid", w.Code)
 	}
 	if _, err := rs.Prune(ctx, time.Now()); err != nil {
 		t.Fatal("background pruning without employee session", err)

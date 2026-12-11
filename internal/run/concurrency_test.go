@@ -3,6 +3,7 @@ package run
 import (
 	"context"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -195,6 +196,89 @@ func safeClose(ch chan struct{}) {
 		// 已关闭(关闭的 channel 接收立即返回零值)。
 	default:
 		close(ch)
+	}
+}
+
+// TestDynamicGlobalLimitIncreaseStartsQueuedRuns 验证运行时调大全局上限后立即补调度。
+func TestDynamicGlobalLimitIncreaseStartsQueuedRuns(t *testing.T) {
+	db := testDB(t)
+	svc := New(db)
+	g := &gatedRunner{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	var limit atomic.Int64
+	limit.Store(1)
+	pool := NewWorkerPool(svc,
+		WithGlobalLimitProvider(func() int { return int(limit.Load()) }),
+		WithRunner(g),
+	)
+	pool.Start()
+	t.Cleanup(func() {
+		safeClose(g.release)
+		pool.Stop(context.Background())
+	})
+
+	projID := seedProject(t, db)
+	for i := 0; i < 3; i++ {
+		if _, err := svc.Create(context.Background(), projID, Trigger{Type: TriggerManual}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if got := drainEntered(t, g, 1, time.Second); got != 1 {
+		t.Fatalf("limit=1 entered=%d want 1", got)
+	}
+	if extra := drainEntered(t, g, 1, 150*time.Millisecond); extra != 0 {
+		t.Fatalf("limit=1 admitted extra %d runs", extra)
+	}
+
+	limit.Store(2)
+	pool.Wake()
+	if got := drainEntered(t, g, 1, time.Second); got != 1 {
+		t.Fatalf("limit increased to 2, entered=%d want 1 additional", got)
+	}
+	if got := g.peakConcurrency(); got > 2 {
+		t.Fatalf("peak concurrency=%d exceeds new limit 2", got)
+	}
+	safeClose(g.release)
+}
+
+// TestDynamicGlobalLimitDecreaseKeepsRunningRuns 验证调小上限不终止在途 run,只停止新准入。
+func TestDynamicGlobalLimitDecreaseKeepsRunningRuns(t *testing.T) {
+	db := testDB(t)
+	svc := New(db)
+	g := &gatedRunner{entered: make(chan struct{}, 8), release: make(chan struct{})}
+	var limit atomic.Int64
+	limit.Store(2)
+	pool := NewWorkerPool(svc,
+		WithGlobalLimitProvider(func() int { return int(limit.Load()) }),
+		WithRunner(g),
+	)
+	pool.Start()
+	t.Cleanup(func() {
+		safeClose(g.release)
+		pool.Stop(context.Background())
+	})
+
+	projID := seedProject(t, db)
+	ids := make([]string, 0, 3)
+	for i := 0; i < 3; i++ {
+		r, err := svc.Create(context.Background(), projID, Trigger{Type: TriggerManual})
+		if err != nil {
+			t.Fatal(err)
+		}
+		ids = append(ids, r.ID)
+	}
+	if got := drainEntered(t, g, 2, time.Second); got != 2 {
+		t.Fatalf("limit=2 entered=%d want 2", got)
+	}
+
+	limit.Store(1)
+	pool.Wake()
+	if extra := drainEntered(t, g, 1, 150*time.Millisecond); extra != 0 {
+		t.Fatalf("limit decreased to 1 but an extra run was admitted: %d", extra)
+	}
+	// 已经运行的 2 个不被终止；放行后全部完成。
+	safeClose(g.release)
+	for _, id := range ids {
+		waitForStatus(t, svc, id, StatusSuccess)
 	}
 }
 
