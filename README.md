@@ -170,6 +170,8 @@ make build          # frontend build → go:embed → single static binary ./pip
 ./pipewright --version
 ```
 
+For the complete build, run, native upgrade, backup and rollback workflow, see [build, run and upgrade](docs/build-and-upgrade.md).
+
 ### Updating
 
 Open **Settings → System**, choose the release source, and click "Check for updates".
