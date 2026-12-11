@@ -5,7 +5,7 @@
 - 目标 commit：`cab935d`
 - 迁移范围：`0049_deploy_batches` → `0074_run_concurrency_settings`
 - 待执行迁移：25 条（`0050` – `0074`）
-- 当前状态：**源码已同步、二进制已编译；尚未备份、未停止服务、未替换生产二进制**
+- 当前状态：**源码已同步、二进制已编译、生产关键数据已备份，服务已恢复运行；尚未替换二进制、未执行迁移**
 
 ---
 
@@ -101,33 +101,90 @@ pipewright.service: active
 
 ---
 
-## 4. 待执行步骤（需要单独确认）
+## 4. 备份完成
+
+备份时间：2026-12-11 18:40（服务器本地时间）
+
+备份目录：
+
+```text
+/root/pipewright-backup-20261211-184051
+```
+
+备份内容：
+
+| 文件 | 大小 |
+|---|---:|
+| `pipewright.db` | 39 MB |
+| `pipewright-1.6.2` | 40 MB |
+| `pipewright.env` | 296 B |
+| `master.key` | 64 B |
+| `pipewright.service` | 333 B |
+| `SHA256SUMS` | 406 B |
+
+总大小：约 78 MB。
+
+备份前确认活跃运行为 0；备份期间停止服务，备份完成后已恢复：
+
+```text
+pipewright.service: active
+pipewright 1.6.2 (commit 848d29e)
+/healthz: {"status":"ok"}
+```
+
+备份校验：
+
+```text
+PRAGMA quick_check = ok
+schema = 48 / 0049_deploy_batches
+projects = 22
+pipeline_runs = 937
+credentials = 4
+```
+
+`sha256sum -c SHA256SUMS` 全部通过。
+
+未纳入本次备份：
+
+```text
+/var/lib/pipewright/artifacts  8.8G
+/var/lib/pipewright/cache      23G
+/var/lib/pipewright/repos      201M
+```
+
+原因：数据目录实际约 32G，磁盘剩余约 16G，无法在同盘做完整数据目录备份；升级回滚所需的核心数据是 SQLite、配置、旧二进制和 systemd unit。artifacts/cache 可由运行记录和仓库重新生成。
+
+另有一个之前中断的临时备份目录（未清理）：
+
+```text
+/root/pipewright-backup-20261211-183859  约 1.9G
+```
+
+其中 `data-dir-no-db.tar.gz` 不完整，不应作为正式备份使用。
+
+---
+
+## 5. 待执行步骤（需要单独确认）
 
 1. 再次确认活跃运行数为 0
 2. 停止 `pipewright.service`
-3. 备份：
-   - SQLite 主库（Python backup API）
-   - 数据目录
-   - `/etc/pipewright/pipewright.env`
-   - 旧二进制
-   - systemd unit
-4. 替换 `/usr/local/bin/pipewright`
-5. 启动服务
-6. 验证：
+3. 将 `/opt/pipewright/pipewright/pipewright` 安装到 `/usr/local/bin/pipewright`
+4. 启动服务
+5. 验证：
    - `pipewright --version` = `1.7.0`
    - schema 最大迁移 = `0074_run_concurrency_settings`
    - `project_tags` / `run_concurrency_settings` 表存在
    - 项目、运行历史、凭据可读
    - 设置页出现「流水线并发」
-7. 失败回滚：恢复旧二进制 + 升级前数据库备份
+6. 失败回滚：恢复旧二进制 + 升级前数据库备份
 
 ---
 
-## 5. 风险提示
+## 6. 风险提示
 
 - 25 条迁移跨度较大
 - `0062_platform_signin` 可能要求用户重新登录
 - 必须保留 `/etc/pipewright/pipewright.env` 中的 master key
 - SQLite 为 WAL 模式，备份必须包含 WAL/SHM 或使用 backup API
 - 重启 `:8080` 期间会出现短暂 502
-- 当前文档只记录到“编译完成”；部署结果需在部署后补充
+- 当前文档记录到“备份完成、服务恢复”；部署结果需在部署后补充
