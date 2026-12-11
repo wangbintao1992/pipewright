@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: 'Buscar y filtrar proyectos',
-  searchPlaceholder: 'Buscar por nombre, URL del repositorio o rama…',
+  searchPlaceholder: 'Buscar por nombre, URL del repositorio, rama o etiqueta…',
   searchAria: 'Buscar proyectos',
   statusFilterAria: 'Filtrar por estado',
   statusAll: 'Todos los estados',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: 'Etiquetas:',
+  tagFilterAria: 'Filtrar por etiquetas (deben coincidir todas las seleccionadas)',
+  clearTags: 'Limpiar etiquetas',
+  fieldTags: 'Etiquetas del proyecto',
+  fieldTagsHint: '(opcional, hasta 10; al seleccionar varias deben coincidir todas)',
+  tagInputPlaceholder: 'Escribe una etiqueta y pulsa Enter',
+  tagRemoveAria: 'Quitar etiqueta {tag}',
+  tagTooLong: 'Una etiqueta puede tener como máximo {max} caracteres',
+  tagLimitReached: 'Puedes añadir como máximo {max} etiquetas',
+  tagDuplicate: 'La etiqueta ya existe',
 
   // ─── list states ───────────────────────────────────────────────
   loading: 'Cargando',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: 'Renombrar proyecto',
-  renameSub: 'Cambia el nombre visible del proyecto',
+  renameSub: 'Actualiza el nombre y las etiquetas del proyecto',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: 'Confirmar eliminación del proyecto',

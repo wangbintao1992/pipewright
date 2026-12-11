@@ -21,8 +21,10 @@ type ApplicationFilter struct {
 	Unassigned        bool
 	Query             string
 	Status            string
-	Page              int
-	PageSize          int
+	// Tags 要求项目同时包含全部标签(AND);空表示不过滤。
+	Tags     []string
+	Page     int
+	PageSize int
 	// IdentityOnly skips display-only run and deployment lookups for batch plans.
 	IdentityOnly bool
 }
@@ -47,6 +49,8 @@ type ApplicationList struct {
 	Total    int
 	Page     int
 	PageSize int
+	// Tags 是当前工作区范围内可用的项目标签(去重、排序),用于筛选栏。
+	Tags []string
 }
 
 type LatestRun struct {
@@ -85,7 +89,7 @@ const assignmentJoin = `workspace_applications wa JOIN workspace_products wp ON 
 	JOIN workspace_business_projects wb ON wb.id=wp.business_project_id`
 
 func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (ApplicationList, error) {
-	out := ApplicationList{Items: []Application{}}
+	out := ApplicationList{Items: []Application{}, Tags: []string{}}
 	list, ok := s.projects.(projectListing)
 	if !ok {
 		return out, errors.New("workspace: application listing unavailable")
@@ -94,7 +98,12 @@ func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (A
 		len(in.Query) > 512 || len(in.Status) > 64 {
 		return out, ErrInvalid
 	}
-	err := configstate.WithReadTxContext(ctx, s.db, func(ctx context.Context, q configstate.DBTX) error {
+	tags, err := project.NormalizeTagFilter(in.Tags)
+	if err != nil {
+		return out, ErrInvalid
+	}
+	in.Tags = tags
+	err = configstate.WithReadTxContext(ctx, s.db, func(ctx context.Context, q configstate.DBTX) error {
 		if in.ProductID != "" {
 			p, err := s.GetProduct(ctx, in.ProductID)
 			if err != nil {
@@ -126,8 +135,8 @@ func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (A
 		}
 		if search := strings.TrimSpace(in.Query); search != "" {
 			like := "%" + strings.NewReplacer("!", "!!", "%", "!%", "_", "!_").Replace(strings.ToLower(search)) + "%"
-			clauses = append(clauses, `(LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(p.repo_url) LIKE ? ESCAPE '!' OR LOWER(p.default_branch) LIKE ? ESCAPE '!')`)
-			args = append(args, like, like, like)
+			clauses = append(clauses, `(LOWER(p.name) LIKE ? ESCAPE '!' OR LOWER(p.repo_url) LIKE ? ESCAPE '!' OR LOWER(p.default_branch) LIKE ? ESCAPE '!' OR EXISTS (SELECT 1 FROM project_tags pt WHERE pt.project_id=p.id AND LOWER(pt.tag) LIKE ? ESCAPE '!'))`)
+			args = append(args, like, like, like, like)
 		}
 		runs, err := tenancy.QueryPredicate(ctx, s.db, "run.read", "r.id")
 		if err != nil {
@@ -142,6 +151,13 @@ func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (A
 			for _, state := range states {
 				args = append(args, state)
 			}
+		}
+		// 标签 facet 只受工作区范围/搜索/状态影响,不受已选标签影响,避免筛选栏自收缩。
+		baseClauses := append([]string(nil), clauses...)
+		baseArgs := append([]any(nil), args...)
+		for _, tag := range in.Tags {
+			clauses = append(clauses, `EXISTS (SELECT 1 FROM project_tags pt WHERE pt.project_id=p.id AND pt.tag=?)`)
+			args = append(args, tag)
 		}
 		result, err := list.ListFiltered(ctx, in.Page, in.PageSize, authz.Predicate{SQL: strings.Join(clauses, " AND "), Args: args})
 		if err != nil {
@@ -165,7 +181,7 @@ func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (A
 			}
 			out.Items = append(out.Items, a)
 		}
-		return nil
+		return s.loadApplicationTags(ctx, q, baseClauses, baseArgs, &out)
 	})
 	if err != nil || in.IdentityOnly {
 		return out, err
@@ -179,6 +195,31 @@ func (s *Service) ListApplications(ctx context.Context, in ApplicationFilter) (A
 		}
 	}
 	return out, nil
+}
+
+// loadApplicationTags 计算当前工作区范围内可见的去重标签,供筛选栏使用。
+func (s *Service) loadApplicationTags(ctx context.Context, q configstate.DBTX, clauses []string, args []any, out *ApplicationList) error {
+	predicate, err := tenancy.QueryPredicate(ctx, s.db, "project.read", "p.id")
+	if err != nil {
+		return err
+	}
+	query := `SELECT DISTINCT pt.tag FROM project_tags pt
+		JOIN projects p ON p.id=pt.project_id
+		WHERE ` + strings.Join(clauses, " AND ") + ` AND (` + predicate.SQL + `)
+		ORDER BY pt.tag`
+	rows, err := q.QueryContext(ctx, query, append(append([]any{}, args...), predicate.Args...)...)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var tag string
+		if err := rows.Scan(&tag); err != nil {
+			return err
+		}
+		out.Tags = append(out.Tags, tag)
+	}
+	return rows.Err()
 }
 
 func (s *Service) latestRun(ctx context.Context, q configstate.DBTX, id string, scope authz.Predicate, order string) (*LatestRun, error) {

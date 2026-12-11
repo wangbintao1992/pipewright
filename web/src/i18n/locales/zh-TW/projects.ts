@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: '專案搜尋與篩選',
-  searchPlaceholder: '搜尋專案名、倉庫位址、分支…',
+  searchPlaceholder: '搜尋專案名、倉庫位址、分支、標籤…',
   searchAria: '搜尋專案',
   statusFilterAria: '狀態篩選',
   statusAll: '全部狀態',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: '標籤:',
+  tagFilterAria: '標籤篩選(同時包含)',
+  clearTags: '清除標籤',
+  fieldTags: '專案標籤',
+  fieldTagsHint: '（可選,最多 10 個;多選篩選時需同時包含）',
+  tagInputPlaceholder: '輸入標籤後按 Enter 新增',
+  tagRemoveAria: '移除標籤 {tag}',
+  tagTooLong: '單個標籤最多 {max} 個字元',
+  tagLimitReached: '最多新增 {max} 個標籤',
+  tagDuplicate: '標籤已存在',
 
   // ─── list states ───────────────────────────────────────────────
   loading: '載入中',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: '重新命名專案',
-  renameSub: '修改專案的顯示名稱',
+  renameSub: '修改專案名稱與標籤',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: '確認刪除專案',

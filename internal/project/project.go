@@ -49,6 +49,8 @@ var (
 	ErrCredentialNotFound = errors.New("project: referenced credential not found")
 	// ErrProjectHasActiveRuns 表示项目有进行中的运行(queued/running),不可删除。
 	ErrProjectHasActiveRuns = errors.New("project: has active runs")
+	// ErrInvalidTag 表示标签超过数量/长度限制,或包含控制字符。
+	ErrInvalidTag = errors.New("project: invalid tag")
 )
 
 // 分页上限常量:防全量返回拖垮内存/响应。
@@ -75,8 +77,10 @@ type Project struct {
 	// PRStatusEnabled 是「PR 状态检查」开关(Story 8-9 / FR-8-9):开启后 run 终态据项目仓库识别
 	// GitHub/Gitee,经项目凭据回写该 commit 的提交状态(PR 检查)。默认 false。
 	PRStatusEnabled bool
-	CreatedAt       time.Time
-	UpdatedAt       time.Time
+	// Tags 是项目业务标签(非 Git tag),用于列表筛选;数量/长度由领域层约束。
+	Tags      []string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // CreateInput 是创建项目的入参。
@@ -85,6 +89,8 @@ type CreateInput struct {
 	RepoURL       string
 	CredentialID  string
 	DefaultBranch string // 可空;为空时由 ls-remote 探测远端 HEAD 填充
+	// Tags 是可选的项目业务标签;创建时规范化后落库。
+	Tags []string
 }
 
 // UpdateInput 是更新项目的入参;指针字段为 nil 表示不修改。
@@ -96,6 +102,8 @@ type UpdateInput struct {
 	PacEnabled *bool
 	// PRStatusEnabled 切换「PR 状态检查」开关;nil 表示不修改。
 	PRStatusEnabled *bool
+	// Tags 整体替换项目标签;nil 表示不修改,空切片表示清空。
+	Tags *[]string
 }
 
 // TestCloneResult 是测试连接的结果(成功时携探测到的默认分支)。
@@ -220,6 +228,10 @@ func (s *service) CreateWithAssociation(ctx context.Context, in CreateInput, ass
 	if err := validateCreate(in); err != nil {
 		return nil, err
 	}
+	tags, err := NormalizeTags(in.Tags)
+	if err != nil {
+		return nil, err
+	}
 
 	id := uuid.NewString()
 	if err := tenancy.CheckNew(ctx, s.db, "project.create", "project", id); err != nil {
@@ -259,6 +271,9 @@ func (s *service) CreateWithAssociation(ctx context.Context, in CreateInput, ass
 		)
 		if writeErr != nil {
 			return writeErr
+		}
+		if err := insertProjectTags(txctx, q, id, tags, nowStr); err != nil {
+			return err
 		}
 		if err := tenancy.RecordOwnership(txctx, s.db, "project", id, id); err != nil {
 			return err
@@ -385,6 +400,20 @@ func (s *service) listFiltered(ctx context.Context, page, pageSize int, filter a
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("project: iterate: %w", err)
 	}
+	ids := make([]string, 0, len(out))
+	for i := range out {
+		ids = append(ids, out[i].ID)
+	}
+	tags, err := loadProjectTags(ctx, configstate.Queryer(ctx, s.db), ids)
+	if err != nil {
+		return nil, fmt.Errorf("project: load tags: %w", err)
+	}
+	for i := range out {
+		out[i].Tags = tags[out[i].ID]
+		if out[i].Tags == nil {
+			out[i].Tags = []string{}
+		}
+	}
 	return &ListResult{Items: out, Page: page, PageSize: pageSize, Total: total}, nil
 }
 
@@ -410,6 +439,14 @@ func (s *service) Get(ctx context.Context, id string) (*Project, error) {
 		}
 		return nil, err
 	}
+	tags, err := loadProjectTags(ctx, configstate.Queryer(ctx, s.db), []string{id})
+	if err != nil {
+		return nil, fmt.Errorf("project: load tags: %w", err)
+	}
+	p.Tags = tags[id]
+	if p.Tags == nil {
+		p.Tags = []string{}
+	}
 	return p, nil
 }
 
@@ -420,6 +457,15 @@ func (s *service) Update(ctx context.Context, id string, in UpdateInput) (*Proje
 	// External credential validation must precede the configuration transaction.
 	if in.Name != nil && *in.Name == "" {
 		return nil, ErrEmptyName
+	}
+	var normalizedTags []string
+	tagsSet := in.Tags != nil
+	if tagsSet {
+		var err error
+		normalizedTags, err = NormalizeTags(*in.Tags)
+		if err != nil {
+			return nil, err
+		}
 	}
 	if in.CredentialID != nil {
 		if *in.CredentialID == "" {
@@ -479,6 +525,11 @@ func (s *service) Update(ctx context.Context, id string, in UpdateInput) (*Proje
 			}
 			if err != nil {
 				return err
+			}
+			if tagsSet {
+				if err := replaceProjectTags(txctx, q, id, normalizedTags, current.UpdatedAt.Format(time.RFC3339)); err != nil {
+					return err
+				}
 			}
 			out, err = s.Get(txctx, id)
 			return err
@@ -576,6 +627,9 @@ func (s *service) Delete(ctx context.Context, id string) error {
 			return err
 		}
 		if _, err := q.ExecContext(txctx, `DELETE FROM workspace_applications WHERE application_id=?`, id); err != nil {
+			return err
+		}
+		if err := deleteProjectTags(txctx, q, id); err != nil {
 			return err
 		}
 		r, err := q.ExecContext(txctx, `DELETE FROM projects WHERE id=?`, id)

@@ -266,3 +266,58 @@ func TestProjectRequiresAuth(t *testing.T) {
 		t.Fatalf("status = %d, want 401", resp.StatusCode)
 	}
 }
+
+func TestProjectTagsCreatePatchAndList(t *testing.T) {
+	srv, client, csrf, _ := setupProjectServer(t, stubProber{branch: "main"})
+	credID := newGitCred(t, client, srv.URL, csrf, "tok")
+
+	body := `{"name":"tagged","repoUrl":"https://gitee.com/a/b.git","credentialId":"` + credID + `","tags":["backend"," backend ","支付"]}`
+	resp := doJSON(t, client, http.MethodPost, srv.URL+"/api/projects", csrf, body)
+	var created map[string]any
+	_ = json.NewDecoder(resp.Body).Decode(&created)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("create status = %d, want 201: %v", resp.StatusCode, created)
+	}
+	tags, ok := created["tags"].([]any)
+	if !ok || len(tags) != 2 || tags[0] != "backend" || tags[1] != "支付" {
+		t.Fatalf("created tags = %#v", created["tags"])
+	}
+	id, _ := created["id"].(string)
+
+	patch := doJSON(t, client, http.MethodPatch, srv.URL+"/api/projects/"+id, csrf, `{"tags":["ops"]}`)
+	var patched map[string]any
+	_ = json.NewDecoder(patch.Body).Decode(&patched)
+	patch.Body.Close()
+	if patch.StatusCode != http.StatusOK {
+		t.Fatalf("patch status = %d, want 200: %v", patch.StatusCode, patched)
+	}
+	patchedTags, _ := patched["tags"].([]any)
+	if len(patchedTags) != 1 || patchedTags[0] != "ops" {
+		t.Fatalf("patched tags = %#v", patched["tags"])
+	}
+
+	listResp := doJSON(t, client, http.MethodGet, srv.URL+"/api/projects", "", "")
+	defer listResp.Body.Close()
+	var list []map[string]any
+	_ = json.NewDecoder(listResp.Body).Decode(&list)
+	if len(list) != 1 {
+		t.Fatalf("list len = %d", len(list))
+	}
+	listTags, _ := list[0]["tags"].([]any)
+	if len(listTags) != 1 || listTags[0] != "ops" {
+		t.Fatalf("list tags = %#v", list[0]["tags"])
+	}
+}
+
+func TestProjectTagsInvalid400(t *testing.T) {
+	srv, client, csrf, _ := setupProjectServer(t, stubProber{branch: "main"})
+	credID := newGitCred(t, client, srv.URL, csrf, "tok")
+	body := `{"name":"x","repoUrl":"https://g/a.git","credentialId":"` + credID + `","tags":["a","b","c","d","e","f","g","h","i","j","k"]}`
+	resp := doJSON(t, client, http.MethodPost, srv.URL+"/api/projects", csrf, body)
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusBadRequest {
+		t.Fatalf("status = %d, want 400", resp.StatusCode)
+	}
+	assertErrCode(t, resp, "invalid_project")
+}

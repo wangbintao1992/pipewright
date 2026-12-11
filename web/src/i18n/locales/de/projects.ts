@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: 'Projekte suchen und filtern',
-  searchPlaceholder: 'Nach Name, Repository-URL oder Branch suchen…',
+  searchPlaceholder: 'Nach Name, Repository-URL, Branch oder Tag suchen…',
   searchAria: 'Projekte suchen',
   statusFilterAria: 'Nach Status filtern',
   statusAll: 'Alle Status',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: 'Tags:',
+  tagFilterAria: 'Nach Tags filtern (alle ausgewählten Tags müssen zutreffen)',
+  clearTags: 'Tags zurücksetzen',
+  fieldTags: 'Projekt-Tags',
+  fieldTagsHint: '(optional, bis zu 10; bei Mehrfachauswahl müssen alle zutreffen)',
+  tagInputPlaceholder: 'Tag eingeben und Enter drücken',
+  tagRemoveAria: 'Tag {tag} entfernen',
+  tagTooLong: 'Ein Tag darf höchstens {max} Zeichen lang sein',
+  tagLimitReached: 'Es können höchstens {max} Tags hinzugefügt werden',
+  tagDuplicate: 'Tag existiert bereits',
 
   // ─── list states ───────────────────────────────────────────────
   loading: 'Wird geladen',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: 'Projekt umbenennen',
-  renameSub: 'Den Anzeigenamen des Projekts ändern',
+  renameSub: 'Projektnamen und Tags ändern',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: 'Löschen des Projekts bestätigen',

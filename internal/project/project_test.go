@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/huangchengsir/pipewright/internal/storetest"
@@ -407,4 +408,96 @@ func TestTestCloneSuccessAndFailure(t *testing.T) {
 // 失败路径(坏 URL / 无效凭据)已由真实 go-git prober 在 prober_test.go 覆盖。
 func TestRealLsRemoteSkipped(t *testing.T) {
 	t.Skip("真实私有仓库 ls-remote 成功路径需真实 repo+token,CI 不便;失败路径见 prober_test.go")
+}
+
+func TestProjectTagsCreateUpdateAndDelete(t *testing.T) {
+	db := testDB(t)
+	v := vault.New(db, testMasterKey())
+	svc := New(db, v, &stubProber{branch: "main"})
+	credID := newCred(t, v, "tok")
+	ctx := context.Background()
+
+	p, err := svc.Create(ctx, CreateInput{
+		Name: "tagged", RepoURL: "https://gitee.com/acme/tagged.git", CredentialID: credID,
+		Tags: []string{" backend ", "Backend", "支付", ""},
+	})
+	if err != nil {
+		t.Fatalf("Create: %v", err)
+	}
+	if len(p.Tags) != 2 || p.Tags[0] != "backend" || p.Tags[1] != "支付" {
+		t.Fatalf("tags = %#v, want [backend 支付]", p.Tags)
+	}
+
+	list, err := svc.List(ctx)
+	if err != nil || len(list) != 1 || len(list[0].Tags) != 2 {
+		t.Fatalf("List tags = %#v, err=%v", list, err)
+	}
+
+	tags := []string{"ops", "backend"}
+	updated, err := svc.Update(ctx, p.ID, UpdateInput{Tags: &tags})
+	if err != nil {
+		t.Fatalf("Update tags: %v", err)
+	}
+	if len(updated.Tags) != 2 || updated.Tags[0] != "backend" || updated.Tags[1] != "ops" {
+		t.Fatalf("updated tags = %#v", updated.Tags)
+	}
+
+	// nil Tags means name-only update, tags stay unchanged.
+	name := "tagged-renamed"
+	renamed, err := svc.Update(ctx, p.ID, UpdateInput{Name: &name})
+	if err != nil || len(renamed.Tags) != 2 {
+		t.Fatalf("rename kept tags = %#v, err=%v", renamed.Tags, err)
+	}
+
+	// Empty slice clears all tags.
+	empty := []string{}
+	cleared, err := svc.Update(ctx, p.ID, UpdateInput{Tags: &empty})
+	if err != nil {
+		t.Fatalf("clear tags: %v", err)
+	}
+	if len(cleared.Tags) != 0 {
+		t.Fatalf("cleared tags = %#v, want empty", cleared.Tags)
+	}
+
+	// Delete removes project tag rows explicitly.
+	again := []string{"temp"}
+	if _, err := svc.Update(ctx, p.ID, UpdateInput{Tags: &again}); err != nil {
+		t.Fatalf("restore tag: %v", err)
+	}
+	if err := svc.Delete(ctx, p.ID); err != nil {
+		t.Fatalf("Delete: %v", err)
+	}
+	var count int
+	if err := db.QueryRow(`SELECT COUNT(*) FROM project_tags WHERE project_id=?`, p.ID).Scan(&count); err != nil || count != 0 {
+		t.Fatalf("project_tags after delete = %d, err=%v", count, err)
+	}
+}
+
+func TestProjectTagValidation(t *testing.T) {
+	db := testDB(t)
+	v := vault.New(db, testMasterKey())
+	svc := New(db, v, &stubProber{branch: "main"})
+	credID := newCred(t, v, "tok")
+	ctx := context.Background()
+
+	tooMany := make([]string, MaxTagsPerProject+1)
+	for i := range tooMany {
+		tooMany[i] = "t" + strings.Repeat("a", i)
+	}
+	tooLong := []string{strings.Repeat("x", MaxTagRunes+1)}
+	control := []string{"bad\x00tag"}
+
+	for name, tags := range map[string][]string{
+		"too many": tooMany,
+		"too long": tooLong,
+		"control":  control,
+	} {
+		t.Run(name, func(t *testing.T) {
+			if _, err := svc.Create(ctx, CreateInput{
+				Name: "x", RepoURL: "https://gitee.com/a/b.git", CredentialID: credID, Tags: tags,
+			}); !errors.Is(err, ErrInvalidTag) {
+				t.Fatalf("err = %v, want ErrInvalidTag", err)
+			}
+		})
+	}
 }

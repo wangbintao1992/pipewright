@@ -233,6 +233,7 @@ func makeListWorkspaceApplicationsHandler(svc *workspace.Service) http.HandlerFu
 		result, err := svc.ListApplications(r.Context(), workspace.ApplicationFilter{
 			BusinessProjectID: params.Get("businessProjectId"), ProductID: params.Get("productId"),
 			Unassigned: params.Get("unassigned") == "true", Query: params.Get("q"), Status: params.Get("status"),
+			Tags: params["tag"],
 			Page: page, PageSize: atoiDefault(params.Get("pageSize"), project.DefaultPageSize),
 		})
 		if err != nil {
@@ -243,34 +244,40 @@ func makeListWorkspaceApplicationsHandler(svc *workspace.Service) http.HandlerFu
 		for _, app := range result.Items {
 			items = append(items, toWorkspaceApplicationDTO(app))
 		}
+		tags := result.Tags
+		if tags == nil {
+			tags = []string{}
+		}
 		writeJSON(w, http.StatusOK, struct {
 			Items    []workspaceApplicationDTO `json:"items"`
 			Total    int                       `json:"total"`
 			Page     int                       `json:"page"`
 			PageSize int                       `json:"pageSize"`
-		}{items, result.Total, result.Page, result.PageSize})
+			Tags     []string                  `json:"tags"`
+		}{items, result.Total, result.Page, result.PageSize, tags})
 	}
 }
 
 func makeCreateWorkspaceApplicationHandler(svc *workspace.Service, aud audit.Recorder) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req struct {
-			Name          string `json:"name"`
-			RepoURL       string `json:"repoUrl"`
-			CredentialID  string `json:"credentialId"`
-			DefaultBranch string `json:"defaultBranch"`
+			Name          string   `json:"name"`
+			RepoURL       string   `json:"repoUrl"`
+			CredentialID  string   `json:"credentialId"`
+			DefaultBranch string   `json:"defaultBranch"`
+			Tags          []string `json:"tags"`
 		}
 		if !workspaceReady(w, svc) || !decodeWorkspace(w, r, &req) {
 			return
 		}
 		result, err := svc.CreateApplication(r.Context(), chi.URLParam(r, "productID"), project.CreateInput{
-			Name: req.Name, RepoURL: req.RepoURL, CredentialID: req.CredentialID, DefaultBranch: req.DefaultBranch,
+			Name: req.Name, RepoURL: req.RepoURL, CredentialID: req.CredentialID, DefaultBranch: req.DefaultBranch, Tags: req.Tags,
 		})
 		if err != nil {
 			writeWorkspaceError(w, err)
 			return
 		}
-		workspaceAudit(r, aud, audit.ActionProjectCreate, audit.TargetProject, result.Project.ID, map[string]any{"productId": result.ProductID})
+		workspaceAudit(r, aud, audit.ActionProjectCreate, audit.TargetProject, result.Project.ID, map[string]any{"productId": result.ProductID, "tags": result.Project.Tags})
 		writeJSON(w, http.StatusCreated, toWorkspaceApplicationDTO(result))
 	}
 }

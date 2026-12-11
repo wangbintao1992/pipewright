@@ -21,7 +21,7 @@ vi.mock('../api/credentials',()=>({listCredentials:vi.fn(),createCredential:vi.f
 vi.mock('../api/runs',()=>({triggerManual:vi.fn()}))
 vi.mock('../api/refs',()=>({listRefs:vi.fn(),listCommits:vi.fn()}))
 vi.mock('../api/parameters',()=>({getParameters:vi.fn(),validateParamValues:()=>null}))
-const p:Project={id:'a',name:'Project A',repoUrl:'https://git.example/a',defaultBranch:'main',credentialId:'c',credentialName:'Credential',pacEnabled:false,prStatusEnabled:false,lastRunStatus:null,targetServers:[],createdAt:'now',updatedAt:'now'}
+const p:Project={id:'a',name:'Project A',repoUrl:'https://git.example/a',defaultBranch:'main',credentialId:'c',credentialName:'Credential',pacEnabled:false,prStatusEnabled:false,tags:[],lastRunStatus:null,targetServers:[],createdAt:'now',updatedAt:'now'}
 const c={id:'c',name:'Credential',type:'git_token' as const,scope:'',username:'',maskedValue:'masked',createdAt:'now',lastUsedAt:null}
 let w:VueWrapper|undefined,grants:Set<string>
 const pending=<T,>()=>{let resolve!:(v:T)=>void;const promise=new Promise<T>(r=>resolve=r);return {promise,resolve}}

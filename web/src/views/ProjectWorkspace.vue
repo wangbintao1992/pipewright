@@ -267,7 +267,7 @@ async function loadAttachmentPage(page: number): Promise<void> {
   attachmentId.value = ''
   try {
     const result = await scope.run(() => listWorkspaceApplications(
-      { kind: 'all', label: '', productNames: {} }, page, attachmentPageSize, '', 'all', scope.requestOptions,
+      { kind: 'all', label: '', productNames: {} }, page, attachmentPageSize, '', 'all', [], scope.requestOptions,
     ))
     if (operation.value !== action) return
     attachmentList.value = result.items.filter(app => app.productId !== action.product.id)

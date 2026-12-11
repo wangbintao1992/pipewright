@@ -30,6 +30,7 @@ func TestCascadeAndNullableUniqueContract(t *testing.T) {
 			exec("INSERT INTO selfupdate_tasks(id,instance_id,request_id,target_tag,status,active_key,record_json,created_at) VALUES(?,?,?,?,?,?,?,?)", id, "instance", id, "v1.0.0", "succeeded", nil, "{}", 1)
 		}
 		exec("INSERT INTO project_chain_targets(id,project_id,downstream_project_id,created_at,updated_at) VALUES(?,?,?,?,?)", "chain", "one", "two", "now", "now")
+		exec("INSERT INTO project_tags(project_id,tag,created_at) VALUES(?,?,?)", "one", "backend", "now")
 		tx, err := s.DB.Begin()
 		if err != nil {
 			t.Fatal(err)
@@ -45,6 +46,7 @@ func TestCascadeAndNullableUniqueContract(t *testing.T) {
 			count(table, 2)
 		}
 		count("project_chain_targets", 1)
+		count("project_tags", 1)
 		result, err := s.DB.Exec("DELETE FROM projects")
 		if err != nil {
 			t.Fatal(err)
@@ -52,7 +54,7 @@ func TestCascadeAndNullableUniqueContract(t *testing.T) {
 		if n, err := result.RowsAffected(); err != nil || n != 2 {
 			t.Fatalf("outer delete matched=%d want=2 err=%v", n, err)
 		}
-		for _, table := range []string{"projects", "pipeline_runs", "run_steps", "run_artifacts", "project_chain_targets"} {
+		for _, table := range []string{"projects", "pipeline_runs", "run_steps", "run_artifacts", "project_chain_targets", "project_tags"} {
 			count(table, 0)
 		}
 		count("credentials", 1)

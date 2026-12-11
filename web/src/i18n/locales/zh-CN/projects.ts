@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: '项目搜索与筛选',
-  searchPlaceholder: '搜索项目名、仓库地址、分支…',
+  searchPlaceholder: '搜索项目名、仓库地址、分支、标签…',
   searchAria: '搜索项目',
   statusFilterAria: '状态筛选',
   statusAll: '全部状态',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: '标签:',
+  tagFilterAria: '标签筛选(同时包含)',
+  clearTags: '清除标签',
+  fieldTags: '项目标签',
+  fieldTagsHint: '（可选,最多 10 个;多选筛选时需同时包含）',
+  tagInputPlaceholder: '输入标签后回车添加',
+  tagRemoveAria: '移除标签 {tag}',
+  tagTooLong: '单个标签最多 {max} 个字符',
+  tagLimitReached: '最多添加 {max} 个标签',
+  tagDuplicate: '标签已存在',
 
   // ─── list states ───────────────────────────────────────────────
   loading: '加载中',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: '重命名项目',
-  renameSub: '修改项目的显示名称',
+  renameSub: '修改项目名称与标签',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: '确认删除项目',

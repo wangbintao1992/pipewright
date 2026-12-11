@@ -18,7 +18,7 @@ vi.mock('../api/workspace', () => ({
 const application: WorkspaceApplication = {
   id: 'app-1', name: 'Frontend', repoUrl: 'https://repos.example.net/long/complete-repository-url',
   defaultBranch: 'release/full-branch-name', credentialId: '', credentialName: '', pacEnabled: false,
-  prStatusEnabled: false, lastRunStatus: '失败', targetServers: [], createdAt: '', updatedAt: '',
+  prStatusEnabled: false, tags: [], lastRunStatus: '失败', targetServers: [], createdAt: '', updatedAt: '',
   assignmentRevision: 7,
   latestRun: { runId: 'latest', status: 'failed', commit: 'failed-commit', createdAt: '2026-11-20T06:00:00Z' },
   productionDeployment: { runId: 'deployed', environment: 'production', commit: 'production-version', deployedAt: '2026-11-19T06:00:00Z' },
@@ -80,7 +80,7 @@ beforeEach(() => {
     { name: 'run-detail', path: '/runs/:id', component: Placeholder },
   ] })
   vi.mocked(listWorkspace).mockResolvedValue(organization)
-  vi.mocked(listWorkspaceApplications).mockResolvedValue({ items: [application], page: 1, pageSize: 20, total: 1 })
+  vi.mocked(listWorkspaceApplications).mockResolvedValue({ items: [application], page: 1, pageSize: 20, total: 1, tags: [] })
   vi.mocked(assignWorkspaceApplication).mockResolvedValue(undefined)
   Object.defineProperty(dialogPrototype, 'showModal', {
     configurable: true,
@@ -142,7 +142,7 @@ describe('multi-project workspace', () => {
     await page.findAll('button').find(button => button.text() === 'Add an existing application')!.trigger('click')
     await flushPromises()
     expect(editor().open).toBe(true)
-    expect(listWorkspaceApplications).toHaveBeenCalledWith(expect.objectContaining({ kind: 'all' }), 1, 20, '', 'all', expect.anything())
+    expect(listWorkspaceApplications).toHaveBeenCalledWith(expect.objectContaining({ kind: 'all' }), 1, 20, '', 'all', [], expect.anything())
     const input = editor().querySelector<HTMLSelectElement>('#workspace-attachment')!
     input.value = 'app-1'
     input.dispatchEvent(new Event('change'))

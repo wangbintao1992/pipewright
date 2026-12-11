@@ -27,6 +27,7 @@ type projectDTO struct {
 	CredentialName  string   `json:"credentialName"`
 	PacEnabled      bool     `json:"pacEnabled"`
 	PRStatusEnabled bool     `json:"prStatusEnabled"`
+	Tags            []string `json:"tags"`
 	LastRunStatus   *string  `json:"lastRunStatus"`
 	TargetServers   []string `json:"targetServers"`
 	CreatedAt       string   `json:"createdAt"`
@@ -39,6 +40,10 @@ func toProjectDTO(p *project.Project) projectDTO {
 	if p.ConfigRevision > 0 {
 		revision = fmt.Sprintf("cfg-%d", p.ConfigRevision)
 	}
+	tags := p.Tags
+	if tags == nil {
+		tags = []string{}
+	}
 	return projectDTO{
 		ConfigRevision:  revision,
 		ID:              p.ID,
@@ -49,6 +54,7 @@ func toProjectDTO(p *project.Project) projectDTO {
 		CredentialName:  p.CredentialName,
 		PacEnabled:      p.PacEnabled,
 		PRStatusEnabled: p.PRStatusEnabled,
+		Tags:            tags,
 		LastRunStatus:   nil,        // 本期占位:尚无运行
 		TargetServers:   []string{}, // 本期占位:空集合
 		CreatedAt:       p.CreatedAt.UTC().Format(time.RFC3339),
@@ -84,6 +90,8 @@ func writeProjectError(w http.ResponseWriter, err error) {
 		writeError(w, http.StatusBadRequest, "invalid_project", "仓库地址不能为空")
 	case errors.Is(err, project.ErrEmptyCredentialID):
 		writeError(w, http.StatusBadRequest, "invalid_project", "请选择仓库凭据")
+	case errors.Is(err, project.ErrInvalidTag):
+		writeError(w, http.StatusBadRequest, "invalid_project", "标签格式不正确：每个项目最多 10 个标签，单个标签最多 32 个字符")
 	default:
 		// 内部错误:不泄漏细节。
 		writeError(w, http.StatusInternalServerError, "internal", "服务器内部错误")
@@ -139,10 +147,11 @@ func makeCreateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 		var req struct {
-			Name          string `json:"name"`
-			RepoURL       string `json:"repoUrl"`
-			CredentialID  string `json:"credentialId"`
-			DefaultBranch string `json:"defaultBranch"`
+			Name          string   `json:"name"`
+			RepoURL       string   `json:"repoUrl"`
+			CredentialID  string   `json:"credentialId"`
+			DefaultBranch string   `json:"defaultBranch"`
+			Tags          []string `json:"tags"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "请求体格式错误")
@@ -153,6 +162,7 @@ func makeCreateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 			RepoURL:       req.RepoURL,
 			CredentialID:  req.CredentialID,
 			DefaultBranch: req.DefaultBranch,
+			Tags:          req.Tags,
 		})
 		if err != nil {
 			writeProjectError(w, err)
@@ -163,7 +173,7 @@ func makeCreateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 			Action:     audit.ActionProjectCreate,
 			TargetType: audit.TargetProject,
 			TargetID:   p.ID,
-			Detail:     map[string]any{"name": p.Name, "repoUrl": p.RepoURL, "defaultBranch": p.DefaultBranch},
+			Detail:     map[string]any{"name": p.Name, "repoUrl": p.RepoURL, "defaultBranch": p.DefaultBranch, "tags": p.Tags},
 			IP:         clientIP(r),
 		})
 		writeJSON(w, http.StatusCreated, toProjectDTO(p))
@@ -181,11 +191,12 @@ func makeUpdateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 		id := chi.URLParam(r, "id")
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<16)
 		var req struct {
-			Name            *string `json:"name"`
-			DefaultBranch   *string `json:"defaultBranch"`
-			CredentialID    *string `json:"credentialId"`
-			PacEnabled      *bool   `json:"pacEnabled"`
-			PRStatusEnabled *bool   `json:"prStatusEnabled"`
+			Name            *string   `json:"name"`
+			DefaultBranch   *string   `json:"defaultBranch"`
+			CredentialID    *string   `json:"credentialId"`
+			PacEnabled      *bool     `json:"pacEnabled"`
+			PRStatusEnabled *bool     `json:"prStatusEnabled"`
+			Tags            *[]string `json:"tags"`
 		}
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
 			writeError(w, http.StatusBadRequest, "bad_request", "请求体格式错误")
@@ -197,6 +208,7 @@ func makeUpdateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 			CredentialID:    req.CredentialID,
 			PacEnabled:      req.PacEnabled,
 			PRStatusEnabled: req.PRStatusEnabled,
+			Tags:            req.Tags,
 		})
 		if err != nil {
 			writeProjectError(w, err)
@@ -207,7 +219,7 @@ func makeUpdateProjectHandler(svc project.Service, aud audit.Recorder) http.Hand
 			Action:     audit.ActionProjectUpdate,
 			TargetType: audit.TargetProject,
 			TargetID:   p.ID,
-			Detail:     map[string]any{"name": p.Name, "repoUrl": p.RepoURL, "defaultBranch": p.DefaultBranch},
+			Detail:     map[string]any{"name": p.Name, "repoUrl": p.RepoURL, "defaultBranch": p.DefaultBranch, "tags": p.Tags},
 			IP:         clientIP(r),
 		})
 		writeJSON(w, http.StatusOK, toProjectDTO(p))

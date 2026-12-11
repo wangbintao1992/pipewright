@@ -45,6 +45,8 @@ interface ApplicationPage {
   page: number
   pageSize: number
   total: number
+  /** Distinct project tags visible in the current workspace scope. */
+  tags: string[]
 }
 
 const root = '/api/workspace'
@@ -54,13 +56,14 @@ const productURL = (id: string) => root + '/products/' + encodeURIComponent(id)
 export const listWorkspace = (options?: HttpOptions) =>
   http.get<{ businessProjects: WorkspaceBusinessProject[] }>(root, { ...options, throwOnUnauthorized: true })
 
-export function listWorkspaceApplications(scope: WorkspaceCardScope, page: number, pageSize: number, q: string, status: 'all' | RunStatus, options?: HttpOptions) {
+export function listWorkspaceApplications(scope: WorkspaceCardScope, page: number, pageSize: number, q: string, status: 'all' | RunStatus, tags: string[], options?: HttpOptions) {
   const params = new URLSearchParams({ page: String(page), pageSize: String(pageSize) })
   if (scope.kind === 'unassigned') params.set('unassigned', 'true')
   if (scope.kind === 'business' && scope.id) params.set('businessProjectId', scope.id)
   if (scope.kind === 'product' && scope.id) params.set('productId', scope.id)
   if (q) params.set('q', q)
   if (status !== 'all') params.set('status', runStatus[status])
+  for (const tag of tags) params.append('tag', tag)
   return http.get<ApplicationPage>(root + '/applications?' + params, { ...options, throwOnUnauthorized: true })
 }
 

@@ -20,7 +20,7 @@ vi.mock('../api/refs', () => ({ listRefs: vi.fn(), listCommits: vi.fn() }))
 vi.mock('../api/runs', () => ({ triggerManual: vi.fn() }))
 vi.mock('../api/parameters', () => ({ getParameters: vi.fn(), validateParamValues: () => null }))
 const p: Project = { id: 'a', name: 'A', repoUrl: 'https://internal.example/repo', defaultBranch: 'main', credentialId: '', credentialName: '',
-  pacEnabled: false, prStatusEnabled: false, lastRunStatus: null, targetServers: [], createdAt: '2026-10-05', updatedAt: '2026-10-05' }
+  pacEnabled: false, prStatusEnabled: false, tags: [], lastRunStatus: null, targetServers: [], createdAt: '2026-10-05', updatedAt: '2026-10-05' }
 let wrapper: VueWrapper | undefined
 const stubs = { RouterLink: { props: ['to'], template: '<a :href="to"><slot /></a>' }, Teleport: true }
 beforeEach(() => {

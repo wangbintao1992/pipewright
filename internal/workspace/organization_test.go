@@ -5,6 +5,7 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"reflect"
 	"testing"
 
 	"github.com/huangchengsir/pipewright/internal/auth"
@@ -100,7 +101,7 @@ func TestWorkspaceAppLifecyclePreservesLegacyIDAndRevision(t *testing.T) {
 		t.Fatal(err)
 	}
 	current, err := s.projects.Get(ctx, legacy.ID)
-	if err != nil || *current != *legacy {
+	if err != nil || !reflect.DeepEqual(current, legacy) {
 		t.Fatal(current, err)
 	}
 
@@ -233,6 +234,50 @@ func TestWorkspaceTenantScopeIntersectsParentProductAndApplication(t *testing.T)
 	current, err := s.ListApplications(ownerCtx, ApplicationFilter{ProductID: p.ID, IdentityOnly: true})
 	if err != nil || current.Total != 2 {
 		t.Fatal(fmt.Sprintf("%#v", current), err)
+	}
+}
+
+func TestWorkspaceApplicationTagsFilterAndFacets(t *testing.T) {
+	ctx := t.Context()
+	s, _, _, in := workspaceFixture(t)
+	_, p := productFixture(t, ctx, s, "Tags")
+	for _, item := range []struct {
+		name string
+		tags []string
+	}{
+		{"backend-prod", []string{"backend", "prod"}},
+		{"backend-only", []string{"backend"}},
+		{"frontend", []string{"frontend"}},
+	} {
+		in.Name = item.name
+		in.Tags = item.tags
+		if _, err := s.CreateApplication(ctx, p.ID, in); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	all, err := s.ListApplications(ctx, ApplicationFilter{ProductID: p.ID})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if all.Total != 3 || len(all.Tags) != 3 || all.Tags[0] != "backend" || all.Tags[1] != "frontend" || all.Tags[2] != "prod" {
+		t.Fatalf("facets = %#v total=%d err=%v", all.Tags, all.Total, err)
+	}
+	backend, err := s.ListApplications(ctx, ApplicationFilter{ProductID: p.ID, Tags: []string{"backend"}})
+	if err != nil || backend.Total != 2 {
+		t.Fatalf("backend total = %d err=%v", backend.Total, err)
+	}
+	both, err := s.ListApplications(ctx, ApplicationFilter{ProductID: p.ID, Tags: []string{"backend", "prod"}})
+	if err != nil || both.Total != 1 || both.Items[0].Project.Name != "backend-prod" {
+		t.Fatalf("AND filter = %#v err=%v", both.Items, err)
+	}
+	none, err := s.ListApplications(ctx, ApplicationFilter{ProductID: p.ID, Tags: []string{"backend", "frontend"}})
+	if err != nil || none.Total != 0 {
+		t.Fatalf("AND miss total = %d err=%v", none.Total, err)
+	}
+	unknown, err := s.ListApplications(ctx, ApplicationFilter{ProductID: p.ID, Tags: []string{"ops"}})
+	if err != nil || unknown.Total != 0 {
+		t.Fatalf("unknown tag total = %d err=%v", unknown.Total, err)
 	}
 }
 

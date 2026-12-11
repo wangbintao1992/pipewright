@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: 'Search and filter projects',
-  searchPlaceholder: 'Search by name, repository URL, or branch…',
+  searchPlaceholder: 'Search by name, repository URL, branch, or tag…',
   searchAria: 'Search projects',
   statusFilterAria: 'Filter by status',
   statusAll: 'All statuses',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: 'Tags:',
+  tagFilterAria: 'Filter by tags (all selected tags must match)',
+  clearTags: 'Clear tags',
+  fieldTags: 'Project tags',
+  fieldTagsHint: '(optional, up to 10; selecting several requires all of them)',
+  tagInputPlaceholder: 'Type a tag and press Enter',
+  tagRemoveAria: 'Remove tag {tag}',
+  tagTooLong: 'A tag can be at most {max} characters',
+  tagLimitReached: 'You can add at most {max} tags',
+  tagDuplicate: 'Tag already exists',
 
   // ─── list states ───────────────────────────────────────────────
   loading: 'Loading',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: 'Rename project',
-  renameSub: 'Change the display name of the project',
+  renameSub: 'Update the project name and tags',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: 'Confirm project deletion',

@@ -59,7 +59,7 @@ describe('JobDrawer deployment select', () => {
   })
   it('shows actual project checkout bindings instead of editable ignored source parameters', () => {
     const sourceJob = { ...job, type: 'git_source', config: { repoUrl: 'https://ignored.test/repo.git', credentialId: 'ignored-credential' } }
-    const project: Project = { id: 'project', name: 'Actual project', repoUrl: 'https://actual.test/repo.git', defaultBranch: 'main', credentialId: 'actual', credentialName: 'Actual OAuth credential', pacEnabled: false, prStatusEnabled: false, lastRunStatus: null, targetServers: [], createdAt: '', updatedAt: '' }
+    const project: Project = { id: 'project', name: 'Actual project', repoUrl: 'https://actual.test/repo.git', defaultBranch: 'main', credentialId: 'actual', credentialName: 'Actual OAuth credential', pacEnabled: false, prStatusEnabled: false, tags: [], lastRunStatus: null, targetServers: [], createdAt: '', updatedAt: '' }
     const wrapper = mount(JobDrawer, { props: { job: sourceJob, stage, project }, global: { stubs: { RouterLink: { props: ['to'], template: '<a><slot /></a>' } } } })
     try {
       const binding = wrapper.findComponent(ProjectSourceSummary)

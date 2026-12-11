@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: '프로젝트 검색 및 필터',
-  searchPlaceholder: '프로젝트 이름, 저장소 URL, 브랜치로 검색…',
+  searchPlaceholder: '프로젝트 이름, 저장소 URL, 브랜치, 태그로 검색…',
   searchAria: '프로젝트 검색',
   statusFilterAria: '상태로 필터',
   statusAll: '모든 상태',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: '태그:',
+  tagFilterAria: '태그로 필터(선택한 태그를 모두 포함)',
+  clearTags: '태그 지우기',
+  fieldTags: '프로젝트 태그',
+  fieldTagsHint: '(선택 사항, 최대 10개; 여러 개 선택 시 모두 포함해야 함)',
+  tagInputPlaceholder: '태그를 입력하고 Enter로 추가',
+  tagRemoveAria: '{tag} 태그 제거',
+  tagTooLong: '태그는 최대 {max}자까지 가능합니다',
+  tagLimitReached: '태그는 최대 {max}개까지 추가할 수 있습니다',
+  tagDuplicate: '이미 존재하는 태그입니다',
 
   // ─── list states ───────────────────────────────────────────────
   loading: '불러오는 중',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: '프로젝트 이름 변경',
-  renameSub: '프로젝트의 표시 이름을 변경합니다',
+  renameSub: '프로젝트 이름과 태그를 수정합니다',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: '프로젝트 삭제 확인',

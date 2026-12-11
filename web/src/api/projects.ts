@@ -44,6 +44,8 @@ export interface Project {
    * back the commit status (PR check) using the project credential. Best-effort.
    */
   prStatusEnabled: boolean
+  /** Project business tags (not Git tags) used for filtering the project list. */
+  tags: string[]
   /** null until pipeline runs exist (Story 2.x). */
   lastRunStatus: RunStatus | null
   /** Empty until servers are bound (Story 2.x). */
@@ -58,6 +60,8 @@ export interface CreateProjectInput {
   credentialId: string
   /** Optional — server auto-detects from ls-remote HEAD if omitted. */
   defaultBranch?: string
+  /** Optional project business tags (max 10, 32 chars each). */
+  tags?: string[]
 }
 
 export interface UpdateProjectInput {
@@ -68,6 +72,8 @@ export interface UpdateProjectInput {
   pacEnabled?: boolean
   /** Toggle PR status checks (commit status writeback) for this project. */
   prStatusEnabled?: boolean
+  /** Replace project tags; omit to leave unchanged, [] to clear. */
+  tags?: string[]
 }
 
 export interface TestCloneResult {
@@ -80,8 +86,9 @@ export interface TestCloneInput {
   credentialId: string
 }
 
-export async function listProjects(options: HttpOptions = {}): Promise<Project[]> {
-  return http.get<Project[]>('/api/projects', {...options,throwOnUnauthorized:true})
+export async function listProjects(options: HttpOptions = {}, pageSize?: number): Promise<Project[]> {
+  const query = pageSize && pageSize > 0 ? `?pageSize=${pageSize}` : ''
+  return http.get<Project[]>('/api/projects' + query, {...options,throwOnUnauthorized:true})
 }
 
 export async function createProject(input: CreateProjectInput, options?:HttpOptions): Promise<Project> {

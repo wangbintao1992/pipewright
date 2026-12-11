@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: 'Rechercher et filtrer les projets',
-  searchPlaceholder: 'Rechercher par nom, URL de dépôt ou branche…',
+  searchPlaceholder: 'Rechercher par nom, URL de dépôt, branche ou étiquette…',
   searchAria: 'Rechercher des projets',
   statusFilterAria: 'Filtrer par statut',
   statusAll: 'Tous les statuts',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: 'Étiquettes :',
+  tagFilterAria: 'Filtrer par étiquettes (toutes les étiquettes sélectionnées doivent correspondre)',
+  clearTags: 'Effacer les étiquettes',
+  fieldTags: 'Étiquettes du projet',
+  fieldTagsHint: '(facultatif, jusqu’à 10 ; en sélectionner plusieurs exige qu’elles correspondent toutes)',
+  tagInputPlaceholder: 'Saisissez une étiquette puis appuyez sur Entrée',
+  tagRemoveAria: 'Retirer l’étiquette {tag}',
+  tagTooLong: 'Une étiquette peut contenir au maximum {max} caractères',
+  tagLimitReached: 'Vous pouvez ajouter au maximum {max} étiquettes',
+  tagDuplicate: 'Cette étiquette existe déjà',
 
   // ─── list states ───────────────────────────────────────────────
   loading: 'Chargement',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: 'Renommer le projet',
-  renameSub: 'Modifier le nom affiché du projet',
+  renameSub: 'Modifier le nom et les étiquettes du projet',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: 'Confirmer la suppression du projet',

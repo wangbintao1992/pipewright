@@ -7,10 +7,22 @@ export default {
 
   // ─── toolbar / search / filter ─────────────────────────────────
   searchFilterAria: 'プロジェクトの検索と絞り込み',
-  searchPlaceholder: 'プロジェクト名、リポジトリ URL、ブランチで検索…',
+  searchPlaceholder: 'プロジェクト名、リポジトリ URL、ブランチ、タグで検索…',
   searchAria: 'プロジェクトを検索',
   statusFilterAria: 'ステータスで絞り込み',
   statusAll: 'すべてのステータス',
+
+  // ─── tag filter / tag input ────────────────────────────────────
+  tagFilterLabel: 'タグ:',
+  tagFilterAria: 'タグで絞り込み（選択したタグをすべて含む）',
+  clearTags: 'タグをクリア',
+  fieldTags: 'プロジェクトタグ',
+  fieldTagsHint: '（任意、最大 10 個。複数選択時はすべて含む必要があります）',
+  tagInputPlaceholder: 'タグを入力して Enter で追加',
+  tagRemoveAria: 'タグ {tag} を削除',
+  tagTooLong: '1 つのタグは最大 {max} 文字です',
+  tagLimitReached: '追加できるタグは最大 {max} 個です',
+  tagDuplicate: 'タグは既に存在します',
 
   // ─── list states ───────────────────────────────────────────────
   loading: '読み込み中',
@@ -104,7 +116,7 @@ export default {
 
   // ─── rename modal ──────────────────────────────────────────────
   renameTitle: 'プロジェクトの名前を変更',
-  renameSub: 'プロジェクトの表示名を変更します',
+  renameSub: 'プロジェクト名とタグを変更します',
 
   // ─── delete modal ──────────────────────────────────────────────
   deleteDialogAria: 'プロジェクト削除の確認',

@@ -20,6 +20,7 @@ import { listRefs, listCommits, type GitRef, type GitCommit } from '../api/refs'
 import RunParamsEditor from '../components/RunParamsEditor.vue'
 import TypedRunParams from '../components/TypedRunParams.vue'
 import CredentialSelect from '../components/projects/CredentialSelect.vue'
+import TagInput from '../components/projects/TagInput.vue'
 import { getParameters, validateParamValues, type ParamDef } from '../api/parameters'
 import { HttpError } from '../api/http'
 import PermissionGate from '../components/PermissionGate.vue'
@@ -112,6 +113,8 @@ let searchTimer: ReturnType<typeof setTimeout> | undefined
 
 const searchQuery = ref('')
 const statusFilter = ref<RunStatus | 'all'>('all')
+const selectedTags = ref<string[]>([])
+const workspaceTags = ref<string[]>([])
 
 const STATUS_OPTIONS = computed<Array<{ value: RunStatus | 'all'; label: string }>>(() => [
   { value: 'all',     label: t('projects.statusAll') },
@@ -132,14 +135,56 @@ const filteredProjects = computed(() => {
       (p) =>
         p.name.toLowerCase().includes(q) ||
         p.repoUrl.toLowerCase().includes(q) ||
-        p.defaultBranch.toLowerCase().includes(q),
+        p.defaultBranch.toLowerCase().includes(q) ||
+        (p.tags ?? []).some((tag) => tag.toLowerCase().includes(q)),
     )
   }
   if (statusFilter.value !== 'all') {
     list = list.filter((p) => p.lastRunStatus === statusFilter.value)
   }
+  if (selectedTags.value.length) {
+    list = list.filter((p) =>
+      selectedTags.value.every((tag) =>
+        (p.tags ?? []).some((projectTag) => projectTag.toLowerCase() === tag.toLowerCase()),
+      ),
+    )
+  }
   return list
 })
+
+const availableTags = computed(() => {
+  if (props.workspace) return workspaceTags.value
+  const tags = new Set<string>()
+  for (const project of projects.value) {
+    for (const tag of project.tags ?? []) tags.add(tag)
+  }
+  return [...tags].sort((a, b) => a.localeCompare(b))
+})
+
+const visibleTagOptions = computed(() => {
+  const tags = new Set(availableTags.value)
+  for (const tag of selectedTags.value) tags.add(tag)
+  return [...tags].sort((a, b) => a.localeCompare(b))
+})
+
+function isTagSelected(tag: string): boolean {
+  return selectedTags.value.some((selected) => selected.toLowerCase() === tag.toLowerCase())
+}
+
+function toggleTag(tag: string): void {
+  const key = tag.toLowerCase()
+  if (isTagSelected(tag)) {
+    selectedTags.value = selectedTags.value.filter((selected) => selected.toLowerCase() !== key)
+  } else {
+    selectedTags.value = [...selectedTags.value, tag]
+  }
+}
+
+function clearAllFilters(): void {
+  searchQuery.value = ''
+  statusFilter.value = 'all'
+  selectedTags.value = []
+}
 
 // ─── credentials for dropdown ─────────────────────────────────────────────────
 
@@ -170,9 +215,10 @@ async function loadProjects(): Promise<void> {
   try {
     if (props.workspace) {
       const selection = props.workspace
-      const result = await scope.run(() => listWorkspaceApplications(selection, page.value, pageSize, searchQuery.value.trim(), statusFilter.value, scope.requestOptions))
+      const result = await scope.run(() => listWorkspaceApplications(selection, page.value, pageSize, searchQuery.value.trim(), statusFilter.value, selectedTags.value, scope.requestOptions))
       if (generation !== requestGeneration || !scope.active()) return
       total.value = result.total
+      workspaceTags.value = result.tags ?? []
       if (page.value > pageCount.value) {
         page.value = pageCount.value
         await loadProjects()
@@ -181,7 +227,8 @@ async function loadProjects(): Promise<void> {
       workspaceItems.value = Object.fromEntries(result.items.map(item => [item.id, item]))
       projects.value = result.items
     } else {
-      projects.value = await scope.run(()=>listProjects(scope.requestOptions))
+      projects.value = await scope.run(()=>listProjects(scope.requestOptions, 500))
+      workspaceTags.value = []
     }
     loadState.value = 'idle'
     consumeOnboardingQuery()
@@ -200,7 +247,7 @@ async function loadProjects(): Promise<void> {
   }
 }
 
-watch([searchQuery, statusFilter], () => {
+watch([searchQuery, statusFilter, selectedTags], () => {
   if (!props.workspace) return
   page.value = 1
   ++requestGeneration
@@ -216,6 +263,7 @@ function changeWorkspacePage(next: number): void {
 }
 function clearWorkspaceSearch(): void {
   searchQuery.value = ''
+  selectedTags.value = []
   searchBox.value?.focus()
 }
 function ownerName(id: string): string {
@@ -246,6 +294,7 @@ const createForm = ref({
   repoUrl: '',
   credentialId: '',
   defaultBranch: '',
+  tags: [] as string[],
 })
 const createCredentialUsePermission=usePermission(()=>query('credential.use',createForm.value.credentialId))
 const isPlainHTTPRepo = computed(() => createForm.value.repoUrl.trim().toLowerCase().startsWith('http://'))
@@ -298,7 +347,7 @@ const testDetectedBranch = ref('')
 
 function openCreateModal(): void {
   if (!can("project.create","",true)) return
-  createForm.value = { name: '', repoUrl: '', credentialId: '', defaultBranch: '' }
+  createForm.value = { name: '', repoUrl: '', credentialId: '', defaultBranch: '', tags: [] }
   clearCreateErrors()
   createBanner.value = ''
   testState.value = 'idle'
@@ -462,6 +511,7 @@ async function handleCreateSubmit(): Promise<void> {
     name: createForm.value.name.trim(),
     repoUrl: createForm.value.repoUrl.trim(),
     credentialId: createForm.value.credentialId,
+    tags: createForm.value.tags,
   }
   if (createForm.value.defaultBranch.trim()) {
     input.defaultBranch = createForm.value.defaultBranch.trim()
@@ -518,6 +568,7 @@ async function handleCreateSubmit(): Promise<void> {
 const renameModalOpen = ref(false)
 const renamingProject = ref<Project | null>(null)
 const renameValue = ref('')
+const renameTags = ref<string[]>([])
 const renameError = ref('')
 const renameBanner = ref('')
 const renameSubmitting = ref(false)
@@ -536,6 +587,7 @@ function openRenameModal(p: Project, credentialRepair = false): void {
   renameCredentialError.value = ''
   renamingProject.value = p
   renameValue.value = p.name
+  renameTags.value = [...(p.tags ?? [])]
   renameError.value = ''
   renameBanner.value = ''
   renameModalOpen.value = true
@@ -562,6 +614,10 @@ async function handleRenameSubmit(): Promise<void> {
   renameBanner.value = ''
 
   const input: UpdateProjectInput = { name: renameValue.value.trim() }
+  const previousTags = renamingProject.value.tags ?? []
+  const tagsChanged = renameTags.value.length !== previousTags.length ||
+    renameTags.value.some((tag, index) => tag !== previousTags[index])
+  if (tagsChanged) input.tags = renameTags.value
 
   try {
     if (repairCredential.value) input.credentialId = renameCredentialId.value
@@ -861,7 +917,7 @@ const scope=useIdentityRequestScope(()=>{
  projects.value=[];credentials.value=[];referenceLoadSeq++;cancelCommitOptions()
  createModalOpen.value=false;renameModalOpen.value=false;deleteModalOpen.value=false;triggerModalOpen.value=false
  renamingProject.value=null;deletingProject.value=null;triggerProject.value=null
- inlineCredentialForm.value.secret='';createForm.value={name:'',repoUrl:'',credentialId:'',defaultBranch:''}
+ inlineCredentialForm.value.secret='';createForm.value={name:'',repoUrl:'',credentialId:'',defaultBranch:'',tags:[]}
  triggerParams.value={};triggerDefs.value=[];branchOptions.value=[];commitOptions.value=[]
 })
 watch(()=>[createPermission.allowed.value,credentialCreatePermission.allowed.value,
@@ -942,9 +998,9 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
           class="search-input"
           :placeholder="t('projects.searchPlaceholder')"
           :aria-label="t('projects.searchAria')"
-          :aria-describedby="workspace && (searchQuery || statusFilter !== 'all') ? 'workspace-search-scope' : undefined"
+          :aria-describedby="workspace && (searchQuery || statusFilter !== 'all' || selectedTags.length > 0) ? 'workspace-search-scope' : undefined"
         />
-        <button v-if="workspace && searchQuery" type="button" class="workspace-clear-search" :aria-label="t('workspace.clearSearch')" @click="clearWorkspaceSearch">×</button>
+        <button v-if="workspace && (searchQuery || selectedTags.length > 0)" type="button" class="workspace-clear-search" :aria-label="t('workspace.clearSearch')" @click="clearWorkspaceSearch">×</button>
       </div>
 
       <!-- Status filter -->
@@ -960,9 +1016,26 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
           {{ opt.label }}
         </button>
       </div>
+
+      <!-- Tag filter: every selected tag must match (AND) -->
+      <div v-if="visibleTagOptions.length" class="tag-filter" role="group" :aria-label="t('projects.tagFilterAria')">
+        <span class="tag-filter-label">{{ t('projects.tagFilterLabel') }}</span>
+        <button
+          v-for="tag in visibleTagOptions"
+          :key="tag"
+          type="button"
+          class="tag-filter-chip"
+          :class="{ 'tag-filter-chip--active': isTagSelected(tag) }"
+          :aria-pressed="isTagSelected(tag)"
+          @click="toggleTag(tag)"
+        >{{ tag }}</button>
+        <button v-if="selectedTags.length" type="button" class="tag-filter-clear" @click="selectedTags = []">
+          {{ t('projects.clearTags') }}
+        </button>
+      </div>
     </div>
 
-    <p v-if="workspace && (searchQuery || statusFilter !== 'all')" id="workspace-search-scope" class="result-count">
+    <p v-if="workspace && (searchQuery || statusFilter !== 'all' || selectedTags.length > 0)" id="workspace-search-scope" class="result-count">
       {{ t('workspace.scope', { scope: workspace.label }) }}
     </p>
 
@@ -984,7 +1057,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
     </template>
 
     <!-- ─── Empty state ──────────────────────────────────────────────────── -->
-    <template v-else-if="loadState === 'idle' && projects.length === 0 && (!workspace || (!searchQuery && statusFilter === 'all'))">
+    <template v-else-if="loadState === 'idle' && projects.length === 0 && (!workspace || (!searchQuery && statusFilter === 'all' && selectedTags.length === 0))">
       <div class="empty-state" role="status">
         <div class="empty-icon" aria-hidden="true">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6">
@@ -1015,7 +1088,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
         <p class="empty-hint">{{ t('projects.noMatchHint') }}</p>
         <button
           class="btn-secondary"
-          @click="searchQuery = ''; statusFilter = 'all'"
+          @click="clearAllFilters"
         >{{ t('projects.clearFilter') }}</button>
       </div>
     </template>
@@ -1024,7 +1097,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
     <template v-else-if="loadState === 'idle'">
       <p class="result-count" aria-live="polite">
         {{ t('projects.resultCount', { n: workspace ? total : filteredVisibleCount }) }}
-        <template v-if="!workspace && (searchQuery || statusFilter !== 'all')">
+        <template v-if="!workspace && (searchQuery || statusFilter !== 'all' || selectedTags.length > 0)">
           {{ t('projects.resultCountTotal', { total: visibleCount }) }}
         </template>
       </p>
@@ -1087,6 +1160,22 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               </svg>
               <span class="branch-name mono" :title="project.defaultBranch">{{ project.defaultBranch || '—' }}</span>
             </div>
+          </div>
+
+          <!-- Project tags: click a chip to toggle the AND filter -->
+          <div v-if="project.tags?.length" class="card-tags">
+            <button
+              v-for="tag in project.tags.slice(0, 3)"
+              :key="tag"
+              type="button"
+              class="card-tag"
+              :class="{ 'card-tag--active': isTagSelected(tag) }"
+              :title="tag"
+              @click.stop="toggleTag(tag)"
+            >{{ tag }}</button>
+            <span v-if="project.tags.length > 3" class="card-tag card-tag--more" :title="project.tags.slice(3).join(', ')">
+              +{{ project.tags.length - 3 }}
+            </span>
           </div>
 
           <!-- Divider -->
@@ -1620,6 +1709,23 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
             />
           </div>
 
+          <!-- Project tags (business tags, not Git tags) -->
+          <div class="field">
+            <label class="field-label" for="proj-tags">
+              {{ t('projects.fieldTags') }}
+              <span class="field-hint-inline">{{ t('projects.fieldTagsHint') }}</span>
+            </label>
+            <TagInput
+              input-id="proj-tags"
+              v-model="createForm.tags"
+              :suggestions="availableTags"
+              :max="10"
+              :max-length="32"
+              :disabled="createSubmitting"
+              :placeholder="t('projects.tagInputPlaceholder')"
+            />
+          </div>
+
           <!-- Test clone — left-bottom, separated from primary actions -->
           <div class="test-clone-row">
             <PermissionGate :query="[query('project.create','',true),query('credential.use',createForm.credentialId)]"><button
@@ -1757,6 +1863,22 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               @input="renameError = ''"
             />
             <span v-if="renameError" id="rename-err" class="field-error" role="alert">{{ renameError }}</span>
+          </div>
+
+          <div class="field">
+            <label class="field-label" for="rename-tags">
+              {{ t('projects.fieldTags') }}
+              <span class="field-hint-inline">{{ t('projects.fieldTagsHint') }}</span>
+            </label>
+            <TagInput
+              input-id="rename-tags"
+              v-model="renameTags"
+              :suggestions="availableTags"
+              :max="10"
+              :max-length="32"
+              :disabled="renameSubmitting"
+              :placeholder="t('projects.tagInputPlaceholder')"
+            />
           </div>
 
           <div v-if="repairCredential" class="field">
@@ -2017,6 +2139,85 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
 .filter-tab:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 1px;
+}
+
+/* ─── tag filter ───────────────────────────────────────────────────────────── */
+.tag-filter {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  flex-basis: 100%;
+}
+
+.tag-filter-label {
+  font-size: 0.74rem;
+  color: var(--color-faint);
+}
+
+.tag-filter-chip,
+.card-tag {
+  max-width: 14rem;
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-inset);
+  color: var(--color-dim);
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.tag-filter-chip:hover,
+.card-tag:hover {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.tag-filter-chip--active,
+.card-tag--active {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.tag-filter-chip:focus-visible,
+.card-tag:focus-visible,
+.tag-filter-clear:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.tag-filter-clear {
+  border: 0;
+  background: transparent;
+  color: var(--color-faint);
+  font-family: var(--font-sans);
+  font-size: 0.74rem;
+  cursor: pointer;
+  padding: 3px 4px;
+}
+
+.tag-filter-clear:hover {
+  color: var(--color-text);
+}
+
+.card-tags {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 5px;
+  margin: -4px 0 12px;
+}
+
+.card-tag--more {
+  cursor: default;
+  color: var(--color-faint);
 }
 
 /* ─── result count ─────────────────────────────────────────────────────────── */
