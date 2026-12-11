@@ -154,10 +154,10 @@ defineExpose({ focus })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 7px;
   width: 100%;
-  min-height: 38px;
-  padding: 5px 8px;
+  min-height: 42px;
+  padding: 6px 9px;
   background: var(--color-inset);
   border: 1px solid var(--color-border);
   border-radius: var(--rounded);
@@ -182,15 +182,15 @@ defineExpose({ focus })
 .tag-chip {
   display: inline-flex;
   align-items: center;
-  gap: 4px;
+  gap: 5px;
   max-width: 100%;
-  padding: 2px 4px 2px 8px;
+  padding: 4px 5px 4px 10px;
   border-radius: 999px;
   background: var(--color-card-2);
   border: 1px solid var(--color-border);
   color: var(--color-text);
-  font-size: 0.76rem;
-  line-height: 1.4;
+  font-size: 0.86rem;
+  line-height: 1.45;
 }
 
 .tag-chip-text {
@@ -204,9 +204,9 @@ defineExpose({ focus })
   background: transparent;
   color: var(--color-faint);
   cursor: pointer;
-  font-size: 0.9rem;
+  font-size: 1rem;
   line-height: 1;
-  padding: 0 3px;
+  padding: 0 4px;
   border-radius: 999px;
 }
 
@@ -222,13 +222,13 @@ defineExpose({ focus })
 .tag-input-field {
   flex: 1 1 8rem;
   min-width: 6rem;
-  height: 26px;
+  height: 30px;
   border: 0;
   outline: none;
   background: transparent;
   color: var(--color-text);
   font-family: var(--font-sans);
-  font-size: 0.84rem;
+  font-size: 0.88rem;
 }
 
 .tag-input-field::placeholder {

@@ -2146,26 +2146,26 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 6px;
+  gap: 8px;
   flex-basis: 100%;
 }
 
 .tag-filter-label {
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   color: var(--color-faint);
 }
 
 .tag-filter-chip,
 .card-tag {
-  max-width: 14rem;
-  padding: 3px 9px;
+  max-width: 16rem;
+  padding: 5px 12px;
   border: 1px solid var(--color-border);
   border-radius: 999px;
   background: var(--color-inset);
   color: var(--color-dim);
   font-family: var(--font-sans);
-  font-size: 0.74rem;
-  line-height: 1.4;
+  font-size: 0.84rem;
+  line-height: 1.45;
   white-space: nowrap;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -2198,9 +2198,9 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
   background: transparent;
   color: var(--color-faint);
   font-family: var(--font-sans);
-  font-size: 0.74rem;
+  font-size: 0.8rem;
   cursor: pointer;
-  padding: 3px 4px;
+  padding: 5px 6px;
 }
 
 .tag-filter-clear:hover {
@@ -2211,8 +2211,8 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 5px;
-  margin: -4px 0 12px;
+  gap: 6px;
+  margin: -2px 0 12px;
 }
 
 .card-tag--more {
