@@ -11,6 +11,7 @@
  *   - feishu: custom-bot webhook (url + optional sign secret); sends interactive card
  *   - wecom: group-robot webhook (url only); sends markdown
  *   - dingtalk: group-robot webhook (url + optional sign secret); sends markdown
+ *   - telegram: bot token (write-only) + chat id + optional API base; sends plain text
  *
  * Reuses: FormField / AppButton tokens from 1-6. No new UI libraries.
  * Animation: transform/opacity + prefers-reduced-motion. Sensitive fields never
@@ -199,6 +200,15 @@ const TYPES = computed<TypeMeta[]>(() => [
       "background:oklch(70% 0.15 250 / 0.16);color:oklch(54% 0.16 255)",
     implemented: true,
   },
+  {
+    id: "telegram",
+    label: t("settingsNotifications.typeTelegramLabel"),
+    desc: t("settingsNotifications.typeTelegramDesc"),
+    glyph: "TG",
+    glyphStyle:
+      "background:oklch(72% 0.14 230 / 0.16);color:oklch(56% 0.14 235)",
+    implemented: true,
+  },
 ]);
 
 function typeMeta(ty: ChannelType): TypeMeta {
@@ -249,6 +259,9 @@ const form = reactive({
   to: "",
   username: "",
   password: "", // write-only: blank = keep existing on edit
+  // telegram
+  telegramChatId: "",
+  telegramApiBase: "",
 });
 
 /** Whether the channel being edited already has a stored SMTP password. */
@@ -261,6 +274,8 @@ const fieldErrors = reactive({
   smtpPort: "",
   from: "",
   to: "",
+  telegramChatId: "",
+  telegramToken: "",
 });
 
 const saving = ref(false);
@@ -270,6 +285,7 @@ const isWebhook = computed(() => form.type === "webhook");
 const isFeishu = computed(() => form.type === "feishu");
 const isWecom = computed(() => form.type === "wecom");
 const isDingtalk = computed(() => form.type === "dingtalk");
+const isTelegram = computed(() => form.type === "telegram");
 const selectedTypeMeta = computed(() => typeMeta(form.type));
 
 function resetForm(): void {
@@ -283,6 +299,8 @@ function resetForm(): void {
   form.to = "";
   form.username = "";
   form.password = "";
+  form.telegramChatId = "";
+  form.telegramApiBase = "";
   hasStoredPassword.value = false;
   clearFieldErrors();
 }
@@ -294,6 +312,8 @@ function clearFieldErrors(): void {
   fieldErrors.smtpPort = "";
   fieldErrors.from = "";
   fieldErrors.to = "";
+  fieldErrors.telegramChatId = "";
+  fieldErrors.telegramToken = "";
 }
 
 function openCreate(): void {
@@ -314,6 +334,8 @@ function openEdit(ch: NotificationChannel): void {
   form.from = ch.config.from ?? "";
   form.to = ch.config.to ?? "";
   form.username = ch.config.username ?? "";
+  form.telegramChatId = ch.config.telegramChatId ?? "";
+  form.telegramApiBase = ch.config.telegramApiBase ?? "";
   form.password = ""; // never pre-fill
   hasStoredPassword.value = !!ch.config.hasPassword;
   editorMode.value = "edit";
@@ -359,6 +381,19 @@ function validate(): boolean {
       fieldErrors.url = t("settingsNotifications.valDingtalkUrlRequired");
       ok = false;
     }
+  } else if (isTelegram.value) {
+    if (!form.telegramChatId.trim()) {
+      fieldErrors.telegramChatId = t(
+        "settingsNotifications.valTelegramChatIdRequired",
+      );
+      ok = false;
+    }
+    if (!form.password && !hasStoredPassword.value) {
+      fieldErrors.telegramToken = t(
+        "settingsNotifications.valTelegramTokenRequired",
+      );
+      ok = false;
+    }
   } else if (isEmail.value) {
     if (!form.smtpHost.trim()) {
       fieldErrors.smtpHost = t("settingsNotifications.valSmtpHostRequired");
@@ -399,6 +434,16 @@ function buildConfig(): ChannelConfigInput {
   if (isDingtalk.value) {
     // 钉钉群机器人:url=机器人 webhook 地址;password=可选加签密钥(安全设置选「加签」时填)。
     const cfg: ChannelConfigInput = { url: form.url.trim() };
+    if (form.password) cfg.password = form.password;
+    return cfg;
+  }
+  if (isTelegram.value) {
+    // Telegram:chatId 非敏感;password=Bot Token(只写);apiBase 可选(自建反代)。
+    const cfg: ChannelConfigInput = {
+      telegramChatId: form.telegramChatId.trim(),
+    };
+    const base = form.telegramApiBase.trim();
+    if (base) cfg.telegramApiBase = base;
     if (form.password) cfg.password = form.password;
     return cfg;
   }
@@ -1065,6 +1110,11 @@ function configSummary(ch: NotificationChannel): string {
     const port = ch.config.smtpPort ? `:${ch.config.smtpPort}` : "";
     return `${ch.config.smtpHost ?? ""}${port} → ${ch.config.to ?? ""}`;
   }
+  if (ch.type === "telegram") {
+    return ch.config.telegramApiBase
+      ? `${ch.config.telegramChatId ?? ""} · ${ch.config.telegramApiBase}`
+      : (ch.config.telegramChatId ?? "");
+  }
   return t("settingsNotifications.comingSoon");
 }
 </script>
@@ -1417,6 +1467,88 @@ function configSummary(ch: NotificationChannel): string {
                         autocomplete="new-password"
                         :aria-describedby="ariaDescribedby"
                         :disabled="saving"
+                      />
+                    </template>
+                  </FormField>
+                </div>
+              </template>
+
+              <!-- Telegram fields -->
+              <template v-else-if="isTelegram">
+                <div class="config-row">
+                  <FormField
+                    :label="t('settingsNotifications.telegramChatId')"
+                    field-id="nt-tg-chat"
+                    :error="fieldErrors.telegramChatId"
+                    :hint="t('settingsNotifications.telegramChatIdHint')"
+                    required
+                  >
+                    <template #default="{ fieldId, ariaDescribedby }">
+                      <input
+                        :id="fieldId"
+                        v-model="form.telegramChatId"
+                        type="text"
+                        class="field-input field-input--mono"
+                        :class="{
+                          'field-input--error': fieldErrors.telegramChatId,
+                        }"
+                        placeholder="-5307735801"
+                        :aria-describedby="ariaDescribedby"
+                        :disabled="saving"
+                        @input="fieldErrors.telegramChatId = ''"
+                      />
+                    </template>
+                  </FormField>
+                </div>
+                <div class="config-row">
+                  <FormField
+                    :label="t('settingsNotifications.telegramApiBase')"
+                    field-id="nt-tg-base"
+                    :hint="t('settingsNotifications.telegramApiBaseHint')"
+                  >
+                    <template #default="{ fieldId, ariaDescribedby }">
+                      <input
+                        :id="fieldId"
+                        v-model="form.telegramApiBase"
+                        type="url"
+                        class="field-input field-input--mono"
+                        placeholder="https://api.telegram.org"
+                        :aria-describedby="ariaDescribedby"
+                        :disabled="saving"
+                      />
+                    </template>
+                  </FormField>
+                </div>
+                <div class="config-row">
+                  <FormField
+                    :label="t('settingsNotifications.telegramToken')"
+                    field-id="nt-tg-token"
+                    :error="fieldErrors.telegramToken"
+                    :hint="
+                      hasStoredPassword
+                        ? t('settingsNotifications.secretStoredHint')
+                        : t('settingsNotifications.telegramTokenHint')
+                    "
+                    :required="!hasStoredPassword"
+                  >
+                    <template #default="{ fieldId, ariaDescribedby }">
+                      <input
+                        :id="fieldId"
+                        v-model="form.password"
+                        type="password"
+                        class="field-input field-input--mono"
+                        :class="{
+                          'field-input--error': fieldErrors.telegramToken,
+                        }"
+                        :placeholder="
+                          hasStoredPassword
+                            ? t('settingsNotifications.secretStoredPlaceholder')
+                            : t('settingsNotifications.telegramTokenPlaceholder')
+                        "
+                        autocomplete="new-password"
+                        :aria-describedby="ariaDescribedby"
+                        :disabled="saving"
+                        @input="fieldErrors.telegramToken = ''"
                       />
                     </template>
                   </FormField>

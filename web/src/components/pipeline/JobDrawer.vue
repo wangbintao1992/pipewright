@@ -393,6 +393,7 @@ const CHANNEL_TYPE_LABELS: Record<string, string> = {
   feishu: t("pipelineJob.channelTypeFeishu"),
   wecom: t("pipelineJob.channelTypeWecom"),
   dingtalk: t("pipelineJob.channelTypeDingtalk"),
+  telegram: t("pipelineJob.channelTypeTelegram"),
 };
 
 function channelTypeLabel(type: string): string {

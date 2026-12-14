@@ -313,6 +313,7 @@ export default {
   channelTypeFeishu: '飛書',
   channelTypeWecom: '企業微信',
   channelTypeDingtalk: '釘釘',
+  channelTypeTelegram: 'Telegram',
 
   // ─── StepBuilder.vue ───────────────────────────────────────────────────
   sbVisualSteps: '視覺化步驟',

@@ -248,6 +248,60 @@ func TestWecomDingtalkRequireURLViaAPI(t *testing.T) {
 	}
 }
 
+// Telegram:Token 只写;创建必须带 Token;响应只回 hasPassword。
+func TestTelegramChannelTokenWriteOnlyViaAPI(t *testing.T) {
+	srv, client, csrf := setupNotifyServer(t, nil)
+	base := srv.URL + "/api/notifications/channels"
+	const token = "123456789:AAHfakefakefakefakefakefakefakefakefake"
+
+	resp := doJSON(t, client, http.MethodPost, base, csrf,
+		`{"name":"tg","type":"telegram","enabled":true,"config":{"telegramChatId":"-5307735801"}}`)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("缺 Token 应 422,得 %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+
+	resp = doJSON(t, client, http.MethodPost, base, csrf,
+		`{"name":"tg","type":"telegram","enabled":true,"config":{"telegramChatId":"-5307735801","telegramApiBase":"https://api.telegram.org","password":"`+token+`"}}`)
+	raw, _ := io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusCreated {
+		t.Fatalf("创建 Telegram 渠道失败: %d %s", resp.StatusCode, raw)
+	}
+	if strings.Contains(string(raw), token) || strings.Contains(string(raw), "AAHfake") {
+		t.Fatalf("响应泄漏 Token: %s", raw)
+	}
+	var created map[string]any
+	if err := json.Unmarshal(raw, &created); err != nil {
+		t.Fatal(err)
+	}
+	cfg, _ := created["config"].(map[string]any)
+	if cfg["telegramChatId"] != "-5307735801" || cfg["hasPassword"] != true {
+		t.Fatalf("Telegram 配置回显错: %v", cfg)
+	}
+	id, _ := created["id"].(string)
+	if id == "" {
+		t.Fatal("缺少 id")
+	}
+
+	// 省略 password 的更新保留 Token。
+	resp = doJSON(t, client, http.MethodPut, base+"/"+id, csrf,
+		`{"enabled":false,"config":{"telegramChatId":"-5307735801"}}`)
+	raw, _ = io.ReadAll(resp.Body)
+	resp.Body.Close()
+	if resp.StatusCode != http.StatusOK || !strings.Contains(string(raw), `"hasPassword":true`) {
+		t.Fatalf("省略 Token 的更新应保留: %d %s", resp.StatusCode, raw)
+	}
+
+	// 显式清空 Token 被拒。
+	resp = doJSON(t, client, http.MethodPut, base+"/"+id, csrf,
+		`{"config":{"telegramChatId":"-5307735801","password":""}}`)
+	if resp.StatusCode != http.StatusUnprocessableEntity {
+		t.Fatalf("清空 Token 应 422,得 %d", resp.StatusCode)
+	}
+	resp.Body.Close()
+}
+
 // 未注入 notify 服务 → 503。
 func TestNotifyServiceUnavailable(t *testing.T) {
 	st := testStoreAuth(t)

@@ -1,9 +1,8 @@
 // Package notify 是多渠道通知的领域层(FR-19 · Story 5.1)。
 //
-// 平台持有零或多条通知渠道(webhook / email / wecom / dingtalk / feishu);后续构建/部署
+// 平台持有零或多条通知渠道(webhook / email / wecom / dingtalk / feishu / telegram);后续构建/部署
 // 事件(5-2 路由)经这些渠道通知,模板(5-3)渲染出 Payload,覆盖(5-4)按 channelID 消费。
-// 本期实现 **webhook(注入 *http.Client POST JSON)+ email(net/smtp 发信)**;
-// 其余 type 保存合法但 Send 返回人读的 not_implemented 提示。
+// webhook / email / wecom / dingtalk / feishu / telegram 均已实现投递。
 //
 // AC-SEC:敏感字段(如 email 的 SMTP 密码)明文经 vault secretbox(master key)加密后仅以
 // **密文 BLOB** 入库;DB dump、REST 响应、日志、错误体绝无明文(响应仅 hasPassword:bool)。
@@ -47,6 +46,8 @@ const (
 	TypeDingtalk = "dingtalk"
 	// TypeFeishu 飞书自定义机器人:POST 交互卡片到 URL(可选签名密钥 write-only,vault 加密)。
 	TypeFeishu = "feishu"
+	// TypeTelegram Telegram 机器人:POST sendMessage 到 Bot API(Chat ID 非敏感,Token write-only,vault 加密)。
+	TypeTelegram = "telegram"
 )
 
 // 领域错误。错误体永不含敏感字段明文(SMTP 密码 / 密文 / master key)。
@@ -68,7 +69,7 @@ var (
 // validTypes 是冻结的 type 枚举集合(保存合法性校验)。
 func validType(t string) bool {
 	switch t {
-	case TypeWebhook, TypeEmail, TypeWecom, TypeDingtalk, TypeFeishu:
+	case TypeWebhook, TypeEmail, TypeWecom, TypeDingtalk, TypeFeishu, TypeTelegram:
 		return true
 	default:
 		return false
@@ -144,6 +145,9 @@ type Config struct {
 	From     string `json:"from,omitempty"`
 	To       string `json:"to,omitempty"`
 	Username string `json:"username,omitempty"`
+	// telegram
+	TelegramChatID  string `json:"telegramChatId,omitempty"`
+	TelegramAPIBase string `json:"telegramApiBase,omitempty"`
 }
 
 // CreateInput 是创建渠道的入参(Secret 为敏感字段明文,不被持久化为明文)。
@@ -299,9 +303,16 @@ func (s *service) create(ctx context.Context, in CreateInput) (*Channel, error) 
 	}
 
 	// 敏感字段:非空经 vault 加密入库(密文);空 → 无密钥(NULL)。
+	secret := in.Secret
+	if in.Type == TypeTelegram {
+		secret = strings.TrimSpace(secret)
+		if !validTelegramToken(secret) {
+			return nil, ErrInvalidConfig
+		}
+	}
 	var sealed []byte
-	if in.Secret != "" {
-		s2, err := s.seal(in.Secret)
+	if secret != "" {
+		s2, err := s.seal(secret)
 		if err != nil {
 			return nil, err
 		}
@@ -368,7 +379,18 @@ func (s *service) update(ctx context.Context, id string, in UpdateInput) (*Chann
 	// 敏感字段保留语义:nil → 沿用既有密文;空串 → 清除;非空 → 轮换(加密)。
 	sealed := curSealed
 	if in.Secret != nil {
-		if *in.Secret == "" {
+		if cur.Type == TypeTelegram {
+			// Telegram Token 是必填凭据:空串不能清除,只允许轮换。
+			token := strings.TrimSpace(*in.Secret)
+			if !validTelegramToken(token) {
+				return nil, ErrInvalidConfig
+			}
+			s2, serr := s.seal(token)
+			if serr != nil {
+				return nil, serr
+			}
+			sealed = s2
+		} else if *in.Secret == "" {
 			sealed = nil
 		} else {
 			s2, serr := s.seal(*in.Secret)
@@ -377,6 +399,9 @@ func (s *service) update(ctx context.Context, id string, in UpdateInput) (*Chann
 			}
 			sealed = s2
 		}
+	}
+	if cur.Type == TypeTelegram && len(sealed) == 0 {
+		return nil, ErrInvalidConfig
 	}
 
 	cfgJSON, err := json.Marshal(cfg)
@@ -492,6 +517,8 @@ func (s *service) deliver(ctx context.Context, ch *Channel, sealed []byte, paylo
 		return s.sendWecom(ctx, ch, payload)
 	case TypeDingtalk:
 		return s.sendDingtalk(ctx, ch, sealed, payload)
+	case TypeTelegram:
+		return s.sendTelegram(ctx, ch, sealed, payload)
 	default:
 		// 未知 type(理论不可达,validType 已收口);人读提示(绝不 panic)。
 		return fmt.Errorf("该渠道类型(%s)暂未实现发送(not_implemented),敬请后续版本支持", ch.Type)
@@ -600,6 +627,12 @@ func normalizeConfig(t string, c Config) Config {
 		// 飞书 / 企业微信 / 钉钉群机器人:复用 URL 字段存 webhook hook 地址。
 		// 飞书/钉钉的(可选)签名密钥走 vault Secret;企微群机器人无需密钥。
 		return Config{URL: strings.TrimSpace(c.URL)}
+	case TypeTelegram:
+		// Telegram:Chat ID 非敏感,API 基址可选(默认官方地址,便于自建反代),Token 走 vault Secret。
+		return Config{
+			TelegramChatID:  strings.TrimSpace(c.TelegramChatID),
+			TelegramAPIBase: strings.TrimRight(strings.TrimSpace(c.TelegramAPIBase), "/"),
+		}
 	default:
 		return Config{}
 	}
@@ -627,6 +660,15 @@ func validateConfig(t string, c Config) error {
 			return ErrInvalidConfig
 		}
 		if !validWebhookURL(c.URL) {
+			return ErrSSRFBlocked
+		}
+		return nil
+	case TypeTelegram:
+		if c.TelegramChatID == "" || len(c.TelegramChatID) > 128 || strings.ContainsAny(c.TelegramChatID, " \t\r\n") {
+			return ErrInvalidConfig
+		}
+		// API 基址可选(默认 api.telegram.org);自建反代同样过 SSRF 收口。
+		if c.TelegramAPIBase != "" && !validWebhookURL(c.TelegramAPIBase) {
 			return ErrSSRFBlocked
 		}
 		return nil

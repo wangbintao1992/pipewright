@@ -313,6 +313,7 @@ export default {
   channelTypeFeishu: 'Feishu',
   channelTypeWecom: 'WeCom',
   channelTypeDingtalk: 'DingTalk',
+  channelTypeTelegram: 'Telegram',
 
   // ─── StepBuilder.vue ───────────────────────────────────────────────────
   sbVisualSteps: 'Visual steps',

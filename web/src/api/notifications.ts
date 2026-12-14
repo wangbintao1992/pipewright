@@ -11,13 +11,12 @@
  * Sensitive fields (SMTP password) are WRITE-ONLY: the server never returns the
  * plaintext. Responses only carry `config.hasPassword: boolean`.
  *
- * This release implements webhook + email. wecom / dingtalk / feishu are accepted
- * by the API (saved) but their test/send returns a human-readable not_implemented.
+ * This release implements webhook, email, wecom, dingtalk, feishu and telegram.
  */
 
 import { http, type HttpOptions } from "./http";
 
-export type ChannelType = "webhook" | "email" | "wecom" | "dingtalk" | "feishu";
+export type ChannelType = "webhook" | "email" | "wecom" | "dingtalk" | "feishu" | "telegram";
 
 /** Non-sensitive per-type config (union). Password is never returned — only hasPassword. */
 export interface ChannelConfig {
@@ -31,6 +30,9 @@ export interface ChannelConfig {
   username?: string;
   /** True when an SMTP password is stored (write-only; plaintext never returned). */
   hasPassword?: boolean;
+  // telegram
+  telegramChatId?: string;
+  telegramApiBase?: string;
 }
 
 /** GET response item — never contains a plaintext secret. */
@@ -57,6 +59,9 @@ export interface ChannelConfigInput {
    * non-empty rotates. Never echoed back by the server.
    */
   password?: string;
+  // telegram
+  telegramChatId?: string;
+  telegramApiBase?: string;
 }
 
 export interface CreateChannelInput {

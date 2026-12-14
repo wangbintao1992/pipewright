@@ -27,6 +27,9 @@ type channelConfigDTO struct {
 	To          string `json:"to,omitempty"`
 	Username    string `json:"username,omitempty"`
 	HasPassword bool   `json:"hasPassword,omitempty"`
+	// telegram
+	TelegramChatID  string `json:"telegramChatId,omitempty"`
+	TelegramAPIBase string `json:"telegramApiBase,omitempty"`
 }
 
 // channelDTO 是渠道对外响应体(冻结契约)。
@@ -65,6 +68,11 @@ func toChannelDTO(c *notify.Channel) channelDTO {
 		// 钉钉群机器人:回显 webhook 地址 + 是否已配加签密钥(密钥本身绝不回显)。
 		cfg.URL = c.Config.URL
 		cfg.HasPassword = c.HasSecret
+	case notify.TypeTelegram:
+		// Telegram:回显 Chat ID / 可选 API 基址 + 是否已配 Bot Token(Token 绝不回显)。
+		cfg.TelegramChatID = c.Config.TelegramChatID
+		cfg.TelegramAPIBase = c.Config.TelegramAPIBase
+		cfg.HasPassword = c.HasSecret
 	case notify.TypeEmail:
 		cfg.SMTPHost = c.Config.SMTPHost
 		cfg.SMTPPort = c.Config.SMTPPort
@@ -102,7 +110,7 @@ func writeNotifyError(w http.ResponseWriter, err error) {
 	case errors.Is(err, notify.ErrNotFound):
 		writeError(w, http.StatusNotFound, "channel_not_found", "通知渠道不存在")
 	case errors.Is(err, notify.ErrInvalidType):
-		writeError(w, http.StatusUnprocessableEntity, "invalid_type", "渠道类型只能为 webhook、email、wecom、dingtalk 或 feishu")
+		writeError(w, http.StatusUnprocessableEntity, "invalid_type", "渠道类型只能为 webhook、email、wecom、dingtalk、feishu 或 telegram")
 	case errors.Is(err, notify.ErrEmptyName):
 		writeError(w, http.StatusUnprocessableEntity, "invalid_channel", "渠道名称不能为空")
 	case errors.Is(err, notify.ErrInvalidConfig):
@@ -131,6 +139,9 @@ type channelRequest struct {
 		Username *string `json:"username"`
 		// Password 为只写:省略/nil=保留既有,空串=清除,非空=轮换。绝不回显。
 		Password *string `json:"password"`
+		// telegram
+		TelegramChatID  *string `json:"telegramChatId"`
+		TelegramAPIBase *string `json:"telegramApiBase"`
 	} `json:"config"`
 }
 
@@ -308,6 +319,12 @@ func configFromRequest(req channelRequest) (notify.Config, string) {
 	}
 	if c.Username != nil {
 		cfg.Username = *c.Username
+	}
+	if c.TelegramChatID != nil {
+		cfg.TelegramChatID = *c.TelegramChatID
+	}
+	if c.TelegramAPIBase != nil {
+		cfg.TelegramAPIBase = *c.TelegramAPIBase
 	}
 	if c.Password != nil {
 		secret = *c.Password
