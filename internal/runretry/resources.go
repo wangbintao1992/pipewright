@@ -189,10 +189,17 @@ func (s *Service) MarkReaderExit(ctx context.Context, runID, activityID, owner s
 	return err
 }
 
+type ReconcileTarget struct {
+	OperationID string `json:"operationId"`
+	NodeKey     string `json:"nodeKey"`
+	ServerID    string `json:"serverId"`
+	State       string `json:"state"`
+}
 type ReconcileResult struct {
-	Drained bool     `json:"drained"`
-	Checked int      `json:"checked"`
-	Reasons []Reason `json:"reasons"`
+	Drained bool              `json:"drained"`
+	Checked int               `json:"checked"`
+	Reasons []Reason          `json:"reasons"`
+	Targets []ReconcileTarget `json:"targets,omitempty"`
 }
 
 // Reconcile observes existing resources only. It never creates, kills or deletes.

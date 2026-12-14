@@ -28,8 +28,8 @@ function fixture(){
       runId:'history-target',revision:2,status:'failed',executionKind:'retry',outcomeUnknown:false,createdAt:'',
     }]}),
     failedNodes:ref(context.nodes.filter(n=>n.decision.status==='failed')),
-    isHead:ref(true),selected:ref<string[]>([]),rebuild:ref<string[]>([]),reconcileReasons:ref([]),
-    preview:vi.fn(),openPlan:vi.fn(),queryOriginal:vi.fn(),reconcile:vi.fn(),submit:vi.fn(),setHistoryPage:vi.fn(),
+    isHead:ref(true),selected:ref<string[]>([]),rebuild:ref<string[]>([]),reconcileReasons:ref([]),reconcileTargets:ref([]),
+    preview:vi.fn(),openPlan:vi.fn(),queryOriginal:vi.fn(),reconcile:vi.fn(),confirmTarget:vi.fn(),submit:vi.fn(),setHistoryPage:vi.fn(),
   }
 }
 async function render(state=fixture()){

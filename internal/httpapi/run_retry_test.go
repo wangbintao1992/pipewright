@@ -258,6 +258,14 @@ func TestRunRetryAuthenticatedProtocolAndSafeViews(t *testing.T) {
 	if code != 200 {
 		t.Fatal(code, raw)
 	}
+	code, _ = request(client, "POST", pth+"/retry-reconcile", csrf, `{"confirmTargets":[{"operationId":"missing","outcome":"failed","note":""}]}`)
+	if code != 422 {
+		t.Fatal("empty confirmation note accepted", code)
+	}
+	code, _ = request(client, "POST", pth+"/retry-reconcile", csrf, `{"confirmTargets":[{"operationId":"missing","outcome":"failed","note":"checked on host"}]}`)
+	if code != 404 {
+		t.Fatal("unknown target operation accepted", code)
+	}
 	code, _ = request(client, "GET", pth+"/attempts?pageSize=101", "", "")
 	if code != 400 {
 		t.Fatal(code)

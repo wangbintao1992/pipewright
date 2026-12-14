@@ -19,7 +19,15 @@ describe('recovery API identities', () => {
     await submitRetry('root', input)
     expect(api.post).toHaveBeenCalledWith('/api/runs/root/retry', input, undefined)
     await reconcileRetry('root')
-    expect(api.post).toHaveBeenLastCalledWith('/api/runs/root/retry-reconcile', {}, undefined)
+    expect(api.post).toHaveBeenLastCalledWith('/api/runs/root/retry-reconcile', { confirmTargets: [] }, undefined)
+  })
+  it('sends an explicit target confirmation without client-side proof fields', async () => {
+    await reconcileRetry('root', [{ operationId: 'op-1', outcome: 'failed', note: 'checked on host' }])
+    expect(api.post).toHaveBeenLastCalledWith(
+      '/api/runs/root/retry-reconcile',
+      { confirmTargets: [{ operationId: 'op-1', outcome: 'failed', note: 'checked on host' }] },
+      undefined,
+    )
   })
   it('uses the same read-only plan body for a large encoded selection without a submission identity', async () => {
     const targets = Array.from({ length: 100 }, (_, i) => String(i).padStart(64, '0'))

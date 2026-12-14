@@ -3,7 +3,7 @@ import {useIdentityRequestScope} from './useAuthorizedRequestScope'
 import {useSessionStore} from '../stores/session'
 import {usePermissionStore} from '../stores/permissions'
 import { HttpError } from '../api/http'
-import { getRetryAttempts, getRetryContext, getRetryPlan, getRetryRequest, reconcileRetry, submitRetry, type RetryAttemptPage, type RetryContext, type RetryPlan, type RetryRequest, type RetryReason } from '../api/runRetry'
+import { getRetryAttempts, getRetryContext, getRetryPlan, getRetryRequest, reconcileRetry, submitRetry, type RetryAttemptPage, type RetryContext, type RetryPlan, type RetryReason, type RetryReconcileTarget, type RetryRequest } from '../api/runRetry'
 
 interface PendingRetry { runId: string; requestId: string; rejectionCode?: string }
 const keyFor = (id: string,namespace="") => `pipewright.retry.pending:${namespace}${id}`
@@ -39,6 +39,7 @@ export function useRunRetry(runId: Ref<string>) {
   const pending = ref<PendingRetry | null>(null)
   const request = ref<RetryRequest | null>(null)
   const reconcileReasons = ref<RetryReason[]>([])
+  const reconcileTargets = ref<RetryReconcileTarget[]>([])
   const selected = ref<string[]>([])
   const rebuild = ref<string[]>([])
   const historyPage = ref(1)
@@ -152,9 +153,26 @@ export function useRunRetry(runId: Ref<string>) {
     const gen = generation
     reconciling.value = true; error.value = ''
     try {
-      const value = await scope.run(()=>reconcileRetry(runId.value, { ...scope.requestOptions, signal: controller?.signal, throwOnUnauthorized: true }))
+      const value = await scope.run(()=>reconcileRetry(runId.value, [], { ...scope.requestOptions, signal: controller?.signal, throwOnUnauthorized: true }))
       if (gen !== generation || disposed) return
       reconcileReasons.value = value.reasons
+      reconcileTargets.value = value.targets ?? []
+      void refresh()
+      if (selected.value.length) void preview()
+    } catch (e) { if (gen === generation && !disposed) error.value = errorCode(e) }
+    finally { if (gen === generation) reconciling.value = false }
+  }
+  // confirmTarget records an explicit administrator decision for a target whose
+  // process exit can never be observed again. It never replays the operation.
+  async function confirmTarget(operationId: string, outcome: 'success' | 'failed', note: string) {
+    if (!scope.active() || reconciling.value || !operationId || !note.trim()) return
+    const gen = generation
+    reconciling.value = true; error.value = ''
+    try {
+      const value = await scope.run(()=>reconcileRetry(runId.value, [{ operationId, outcome, note: note.trim() }], { ...scope.requestOptions, signal: controller?.signal, throwOnUnauthorized: true }))
+      if (gen !== generation || disposed) return
+      reconcileReasons.value = value.reasons
+      reconcileTargets.value = value.targets ?? []
       void refresh()
       if (selected.value.length) void preview()
     } catch (e) { if (gen === generation && !disposed) error.value = errorCode(e) }
@@ -165,12 +183,12 @@ export function useRunRetry(runId: Ref<string>) {
   const isHead = computed(() => !context.value || context.value.headAttemptId === runId.value)
   const unresolved = computed(() => !!pending.value && !request.value)
   const scope=useIdentityRequestScope(()=>{
-    disposed=true;generation++;planGeneration++;controller?.abort();context.value=null;attempts.value=null;plan.value=null;request.value=null;pending.value=null;selected.value=[];rebuild.value=[];reconcileReasons.value=[]
+    disposed=true;generation++;planGeneration++;controller?.abort();context.value=null;attempts.value=null;plan.value=null;request.value=null;pending.value=null;selected.value=[];rebuild.value=[];reconcileReasons.value=[];reconcileTargets.value=[]
   },undefined,undefined,e=>!!e.apiError&&e.apiError.code!=='csrf_invalid')
   watch(runId, () => {
     generation++; planGeneration++; controller?.abort(); controller = new AbortController()
     context.value = null; attempts.value = null; plan.value = null; request.value = null
-    error.value = ''; contextError.value = ''; selected.value = []; rebuild.value = []; reconcileReasons.value = []
+    error.value = ''; contextError.value = ''; selected.value = []; rebuild.value = []; reconcileReasons.value = []; reconcileTargets.value = []
     planLoading.value = false; submitting.value = false; querying.value = false; refreshing = false; reconciling.value = false; historyPage.value = 1
     restore(); void refresh(); if (pending.value) void queryOriginal()
   }, { immediate: true })
@@ -178,5 +196,5 @@ export function useRunRetry(runId: Ref<string>) {
   // change recovery eligibility without emitting an old run's terminal SSE.
   const timer = setInterval(() => { void refresh(); if (pending.value && !request.value) void queryOriginal() }, 4000)
   onBeforeUnmount(() => { disposed = true; generation++; planGeneration++; controller?.abort(); if (timer) clearInterval(timer) })
-  return { context, contextError, attempts, historyPage, plan, error, planLoading, submitting, querying, reconciling, pending, request, reconcileReasons, selected, rebuild, failedNodes, isHead, unresolved, refresh, openPlan, preview, submit, queryOriginal, reconcile, setHistoryPage }
+  return { context, contextError, attempts, historyPage, plan, error, planLoading, submitting, querying, reconciling, pending, request, reconcileReasons, reconcileTargets, selected, rebuild, failedNodes, isHead, unresolved, refresh, openPlan, preview, submit, queryOriginal, reconcile, confirmTarget, setHistoryPage }
 }

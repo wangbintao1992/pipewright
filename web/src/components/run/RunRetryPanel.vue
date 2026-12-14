@@ -39,6 +39,30 @@ watch([() => retryQuery.value.resourceId, retryPermission.allowed], () => {
 }, { flush: 'sync' });
 function refreshPlan() { if (retryPermission.allowed.value) void props.state.preview(); }
 function reconcile() { if (retryPermission.allowed.value) void props.state.reconcile(); }
+const targetOutcome = ref<Record<string, "success" | "failed">>({});
+const targetNote = ref<Record<string, string>>({});
+watch(
+  props.state.reconcileTargets,
+  (list) => {
+    const keep = new Set(list.map((t) => t.operationId));
+    for (const key of Object.keys(targetOutcome.value))
+      if (!keep.has(key)) {
+        delete targetOutcome.value[key];
+        delete targetNote.value[key];
+      }
+    for (const target of list)
+      if (!(target.operationId in targetOutcome.value))
+        targetOutcome.value[target.operationId] = "failed";
+  },
+  { immediate: true },
+);
+function confirmTarget(operationId: string) {
+  if (!retryPermission.allowed.value) return;
+  const outcome = targetOutcome.value[operationId] ?? "failed";
+  const note = (targetNote.value[operationId] ?? "").trim();
+  if (!note) return;
+  void props.state.confirmTarget(operationId, outcome, note);
+}
 
 const {
   context,
@@ -57,6 +81,7 @@ const {
   selected,
   rebuild,
   reconcileReasons,
+  reconcileTargets,
 } = props.state;
 const evidenceUnavailable = computed(() =>
   [
@@ -967,6 +992,46 @@ async function confirmPlan() {
                 {{ detail(r) }}
               </li>
             </ul>
+            <div v-if="reconcileTargets.length" class="retry-targets">
+              <h3>{{ t("runRetry.targetsTitle") }}</h3>
+              <p class="retry-note">{{ t("runRetry.targetsHint") }}</p>
+              <div
+                v-for="target in reconcileTargets"
+                :key="target.operationId"
+                class="retry-target"
+              >
+                <p class="retry-target-meta">
+                  {{ nodeName(target.nodeKey) }} ·
+                  <code>{{ target.serverId.slice(0, 8) }}</code>
+                </p>
+                <label class="retry-target-field">
+                  <span>{{ t("runRetry.targetOutcome") }}</span>
+                  <select v-model="targetOutcome[target.operationId]">
+                    <option value="failed">{{ t("runRetry.targetOutcomeFailed") }}</option>
+                    <option value="success">{{ t("runRetry.targetOutcomeSuccess") }}</option>
+                  </select>
+                </label>
+                <label class="retry-target-field">
+                  <span>{{ t("runRetry.targetNote") }}</span>
+                  <input
+                    v-model="targetNote[target.operationId]"
+                    maxlength="500"
+                    :placeholder="t('runRetry.targetNotePlaceholder')"
+                  />
+                </label>
+                <PermissionGate :query="retryQuery">
+                  <AppButton
+                    :loading="reconciling"
+                    :disabled="
+                      reconciling ||
+                      !(targetNote[target.operationId] ?? '').trim()
+                    "
+                    @click="confirmTarget(target.operationId)"
+                    >{{ t("runRetry.confirmTarget") }}</AppButton
+                  >
+                </PermissionGate>
+              </div>
+            </div>
           </div>
           <section
             v-if="mode === 'history' && attempts?.items.length"
@@ -1254,6 +1319,7 @@ async function confirmPlan() {
 }
 .retry-panel a:focus-visible,
 .retry-panel input:focus-visible,
+.retry-panel select:focus-visible,
 .retry-panel summary:focus-visible {
   outline: 2px solid var(--color-primary);
   outline-offset: 3px;
@@ -1294,6 +1360,47 @@ async function confirmPlan() {
   height: 20px;
   flex-shrink: 0;
   accent-color: var(--color-primary);
+}
+.retry-targets {
+  margin-top: 16px;
+  padding-top: 16px;
+  border-top: 1px solid var(--color-border);
+}
+.retry-targets h3 {
+  margin: 0 0 4px;
+  font-size: 15px;
+}
+.retry-target {
+  display: grid;
+  gap: 12px;
+  margin-top: 12px;
+  padding: 12px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-card);
+  min-width: 0;
+}
+.retry-target-meta {
+  margin: 0;
+  font-weight: 600;
+  overflow-wrap: anywhere;
+}
+.retry-target-field {
+  display: grid;
+  gap: 4px;
+  font-size: 13px;
+  color: var(--color-dim);
+}
+.retry-target-field select,
+.retry-target-field input {
+  min-height: 40px;
+  padding: 8px 10px;
+  border: 1px solid var(--color-border);
+  border-radius: var(--rounded);
+  background: var(--color-inset);
+  color: var(--color-text);
+  font: inherit;
+  min-width: 0;
 }
 .retry-controls,
 .retry-history,

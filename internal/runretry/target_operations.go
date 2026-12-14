@@ -23,6 +23,8 @@ type TargetProof struct {
 	NotStarted                                                                      bool
 	ExitKnown                                                                       bool
 	ExitCode                                                                        int
+	// 人工核销:仅当运行进程已退出且退出状态永久缺失时,由管理员显式确认。
+	ExitConfirmedBy, ExitConfirmedAt, ExitConfirmNote string
 }
 type TargetOperation struct {
 	ID, RootID, NodeKey, AttemptID, ServerID, State string

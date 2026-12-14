@@ -37,16 +37,19 @@ func (s *Service) reconcileTargets(ctx context.Context, id string, l lineage, ou
 		}
 		if op.Proof.ProcessOwner == "" || exited == 0 {
 			out.Reasons = append(out.Reasons, Reason{Code: "readers_not_exited", NodeKey: k.node})
+			out.Targets = append(out.Targets, ReconcileTarget{OperationID: op.ID, NodeKey: op.NodeKey, ServerID: op.ServerID, State: op.State})
 			continue
 		}
 		if s.targetVerifier == nil {
 			out.Reasons = append(out.Reasons, Reason{Code: "target_verifier_unavailable", NodeKey: k.node})
+			out.Targets = append(out.Targets, ReconcileTarget{OperationID: op.ID, NodeKey: op.NodeKey, ServerID: op.ServerID, State: op.State})
 			continue
 		}
 		state, p, err := s.targetVerifier(ctx, *op)
 		out.Checked++
 		if err != nil || state != "success" && state != "failed" || !p.ExitKnown || state == "success" && p.ExitCode != 0 {
 			out.Reasons = append(out.Reasons, Reason{Code: "target_outcome_unknown", NodeKey: k.node})
+			out.Targets = append(out.Targets, ReconcileTarget{OperationID: op.ID, NodeKey: op.NodeKey, ServerID: op.ServerID, State: op.State})
 			continue
 		}
 		if !sameTargetBinding(op.Proof, p) {

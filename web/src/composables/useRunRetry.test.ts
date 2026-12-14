@@ -100,6 +100,14 @@ describe('durable explicit node retry', () => {
     expect(state.pending.value?.requestId).toBe(original); await state.submit(); expect(api.submit).toHaveBeenCalledTimes(1)
     first.wrapper.unmount(); render(); await flushPromises(); expect(state.pending.value?.requestId).toBe(original)
   })
+  it('confirms an unknown target through reconcile without dispatching a retry', async () => {
+    api.reconcile.mockResolvedValueOnce({ drained: true, checked: 1, reasons: [], targets: [] })
+    render(); await flushPromises()
+    await state.confirmTarget('op-1', 'failed', '  checked on host  ')
+    expect(api.reconcile).toHaveBeenCalledWith('root', [{ operationId: 'op-1', outcome: 'failed', note: 'checked on host' }], expect.objectContaining({ signal: expect.any(AbortSignal) }))
+    expect(api.submit).not.toHaveBeenCalled()
+    expect(state.reconcileTargets.value).toEqual([])
+  })
   it('discards late context and plan responses after a route change and clears polling on unmount', async () => {
     const oldContext = deferred<ReturnType<typeof retryContext>>(); api.context.mockReturnValueOnce(oldContext.promise)
     const oldPlan = deferred<ReturnType<typeof retryPlan>>(); api.plan.mockReturnValueOnce(oldPlan.promise)

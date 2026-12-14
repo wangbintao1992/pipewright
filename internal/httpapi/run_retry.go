@@ -9,6 +9,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/huangchengsir/pipewright/internal/audit"
@@ -25,6 +26,7 @@ type runRetryService interface {
 	Attempts(context.Context, string, int, int) (*runretry.AttemptPage, error)
 	Context(context.Context, string) (*runretry.Context, error)
 	Reconcile(context.Context, string) (*runretry.ReconcileResult, error)
+	ConfirmTarget(context.Context, string, runretry.TargetConfirmation) error
 }
 
 // The graph is bounded by the domain; two lists of its real 64-byte keys fit
@@ -240,8 +242,20 @@ func makeRunRetryReconcileHandler(runs run.Service, s runRetryService, authn aut
 		}
 		// This POST observes existing external work and records local facts. It
 		// accepts no ownership/exit proof or target identity from the browser.
-		var in struct{}
+		// The optional confirmations are explicit administrator assertions for
+		// targets whose process exit can never be observed again.
+		var in struct {
+			ConfirmTargets []struct {
+				OperationID string `json:"operationId"`
+				Outcome     string `json:"outcome"`
+				Note        string `json:"note"`
+			} `json:"confirmTargets"`
+		}
 		if !decodeUpdateBody(w, r, &in, true) {
+			return
+		}
+		if len(in.ConfirmTargets) > 20 {
+			writeError(w, http.StatusBadRequest, "bad_request", "请求体格式错误")
 			return
 		}
 		if authn == nil {
@@ -253,14 +267,49 @@ func makeRunRetryReconcileHandler(runs run.Service, s runRetryService, authn aut
 			writeRunRetryError(w, nil)
 			return
 		}
+		for _, confirmation := range in.ConfirmTargets {
+			if err := s.ConfirmTarget(r.Context(), chi.URLParam(r, "id"), runretry.TargetConfirmation{
+				OperationID: confirmation.OperationID,
+				Outcome:     confirmation.Outcome,
+				Note:        confirmation.Note,
+				Actor:       name,
+			}); err != nil {
+				writeRunRetryError(w, err)
+				return
+			}
+			recordAudit(r.Context(), aud, audit.Entry{
+				Actor:      name,
+				Action:     "run.retry_confirm_target",
+				TargetType: "run",
+				TargetID:   chi.URLParam(r, "id"),
+				IP:         clientIP(r),
+				Detail: map[string]any{
+					"operationId": confirmation.OperationID,
+					"outcome":     confirmation.Outcome,
+					"note":        truncateRunes(confirmation.Note, 500),
+				},
+			})
+		}
 		v, err := s.Reconcile(r.Context(), chi.URLParam(r, "id"))
 		if err != nil {
 			writeRunRetryError(w, err)
 			return
 		}
 		recordAudit(r.Context(), aud, audit.Entry{Actor: name, Action: "run.retry_reconcile", TargetType: "run", TargetID: chi.URLParam(r, "id"), IP: clientIP(r), Detail: map[string]any{"checked": v.Checked, "drained": v.Drained, "reasonCount": len(v.Reasons)}})
-		writeJSON(w, 200, map[string]any{"drained": v.Drained, "checked": v.Checked, "reasons": publicRetryReasons(v.Reasons)})
+		targets := v.Targets
+		if targets == nil {
+			targets = []runretry.ReconcileTarget{}
+		}
+		writeJSON(w, 200, map[string]any{"drained": v.Drained, "checked": v.Checked, "reasons": publicRetryReasons(v.Reasons), "targets": targets})
 	}
+}
+
+func truncateRunes(value string, limit int) string {
+	runes := []rune(strings.TrimSpace(value))
+	if len(runes) > limit {
+		runes = runes[:limit]
+	}
+	return string(runes)
 }
 
 func publicRetryReasons(rs []runretry.Reason) []any {

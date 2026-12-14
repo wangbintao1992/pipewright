@@ -110,6 +110,23 @@ export interface RetryAttemptPage {
   page: number;
   total: number;
 }
+export interface RetryReconcileTarget {
+  operationId: string;
+  nodeKey: string;
+  serverId: string;
+  state: string;
+}
+export interface RetryTargetConfirmation {
+  operationId: string;
+  outcome: "success" | "failed";
+  note: string;
+}
+export interface RetryReconcileResult {
+  drained: boolean;
+  checked: number;
+  reasons: RetryReason[];
+  targets?: RetryReconcileTarget[];
+}
 const base = (id: string) => `/api/runs/${encodeURIComponent(id)}`;
 export function getRetryContext(id: string, options?: HttpOptions) {
   return http.get<RetryContext>(`${base(id)}/retry-context`, options);
@@ -157,12 +174,12 @@ export function getRetryAttempts(id: string, page = 1, options?: HttpOptions) {
     options,
   );
 }
-export function reconcileRetry(id: string, options?: HttpOptions) {
-  return http.post<{
-    drained: boolean;
-    checked: number;
-    reasons: RetryReason[];
-  }>(`${base(id)}/retry-reconcile`, {}, options);
+export function reconcileRetry(
+  id: string,
+  confirmTargets: RetryTargetConfirmation[] = [],
+  options?: HttpOptions,
+) {
+  return http.post<RetryReconcileResult>(`${base(id)}/retry-reconcile`, { confirmTargets }, options);
 }
 
 export function retryNodeLabel(n: RetryNode): string {
