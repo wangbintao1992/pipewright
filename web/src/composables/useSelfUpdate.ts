@@ -136,8 +136,12 @@ export function useSelfUpdate(scope?: AuthorizedRequestScope, userId?: string) {
  if(disposed||!authorized())return
   if (submitting.value) return
   if (pending.value?.unconfirmedAction === 'resume') {
-   await recoverOriginal()
-   return
+   if (canRecoverOriginal.value) {
+    await recoverOriginal()
+    return
+   }
+   pending.value = null
+   remember()
   }
   stop()
   const gen = generation
@@ -197,8 +201,14 @@ export function useSelfUpdate(scope?: AuthorizedRequestScope, userId?: string) {
   const value = task.value
   if (!value || submitting.value || !resumable.includes(value.state)) return
   if (pending.value?.unconfirmedAction) {
-   await recoverOriginal()
-   return
+   if (canRecoverOriginal.value) {
+    await recoverOriginal()
+    return
+   }
+   // A stale or incomplete pending record must not turn this button into a
+   // silent no-op: drop it and start a fresh continuation.
+   pending.value = null
+   remember()
   }
   pending.value = { source: value.source ?? 'github', requestId: value.requestId, target: value.target, taskId: value.id, resumeId: requestId(), unconfirmedAction: 'resume' }
   await submitContinuation(pending.value)
