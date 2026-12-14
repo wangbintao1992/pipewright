@@ -311,4 +311,8 @@ sudo chown -R root:root /var/lib/pipewright
 ## 8. 迁移记录
 
 - [2026-12-11 Pipewright 1.7.0 生产迁移](migrations/2026-12-11-pipewright-1.7.0.md)
+
+## 9. 相关文档
+
+- [多分支集成与自动合并](integration-branches.md)
 - [指向自有仓库的内置升级流程](self-update-from-fork.md)
