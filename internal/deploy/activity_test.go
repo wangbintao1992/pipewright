@@ -135,6 +135,61 @@ func TestDeployNestedAdmissionAndCanceledReaderExit(t *testing.T) {
 	})
 }
 
+func TestCleanupUnknownRetainsReaderEvidence(t *testing.T) {
+	storetest.ForEachDialect(t, func(t *testing.T, st *store.Store) {
+		ctx := context.Background()
+		runs := run.New(st.DB)
+		runID, _ := seedSuccessRunWithArtifact(t, st.DB, runs, run.ArtifactDist, "dist/x")
+		rn, err := runs.Get(ctx, runID)
+		if err != nil {
+			t.Fatal(err)
+		}
+		s := New(&stubTarget{}, runs, WithBatchDB(st.DB)).(*service)
+		id := uuid.NewString()
+		if err := configstate.StartActivityReaders(id, s.activityOwner); err != nil {
+			t.Fatal(err)
+		}
+		configstate.RecordActivityReadersExited(id, s.activityOwner)
+		if err := configstate.WithWriteTxContext(ctx, st.DB, func(ctx context.Context, q configstate.DBTX) error {
+			if err := configstate.LockEpochs(ctx, q, st.DB, configstate.EpochPolicy, configstate.EpochSecrets, configstate.EpochExecutor); err != nil {
+				return err
+			}
+			_, err := configstate.AcquireActivityTx(ctx, q, st.DB, configstate.Activity{ID: id, ProjectID: rn.ProjectID, RunID: runID, OwnerEpoch: s.activityOwner, Kind: "deploy", Phase: "cleanup_unknown"})
+			return err
+		}); err != nil {
+			t.Fatal(err)
+		}
+		forgetReadersIfReleased(st.DB, id, s.activityOwner)
+		if !configstate.ActivityReadersExited(id, s.activityOwner) {
+			t.Fatal("cleanup_unknown hold lost its reader exit evidence")
+		}
+		maintenance := configstate.NewMaintenance(st.DB, &configstate.MaintenanceOptions{AuthorizeAdmin: func(context.Context, configstate.DBTX, string) error { return nil }})
+		snapshot, err := maintenance.List(ctx, "admin")
+		if err != nil {
+			t.Fatal(err)
+		}
+		recoverable := false
+		for _, item := range snapshot.Items {
+			if item.ActivityID == id && item.Recoverable && item.EvidenceID != "" {
+				recoverable = true
+			}
+		}
+		if !recoverable {
+			t.Fatal("cleanup_unknown hold was not recoverable from the maintenance page")
+		}
+		if err := configstate.WithWriteTxContext(ctx, st.DB, func(ctx context.Context, q configstate.DBTX) error {
+			return configstate.ReleaseActivityTx(ctx, q, id, s.activityOwner)
+		}); err != nil {
+			t.Fatal(err)
+		}
+		forgetReadersIfReleased(st.DB, id, s.activityOwner)
+		if configstate.ActivityReadersExited(id, s.activityOwner) {
+			t.Fatal("released hold retained reader evidence")
+		}
+		configstate.ForgetActivityReaders(id, s.activityOwner)
+	})
+}
+
 func TestDeployAmbiguousAdmissionRetainsExitedReaderEvidence(t *testing.T) {
 	storetest.ForEachDialect(t, func(t *testing.T, st *store.Store) {
 		ctx := context.Background()

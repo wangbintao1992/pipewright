@@ -162,7 +162,27 @@ func (a *deployActivity) done() {
 	if err != nil {
 		log.Printf("[deploy] activity %s for run %s retained after reader exit: %v", a.id, a.runID, err)
 	} else {
-		configstate.ForgetActivityReaders(a.id, a.svc.activityOwner)
+		forgetReadersIfReleased(a.svc.batchDB, a.id, a.svc.activityOwner)
+	}
+}
+
+// forgetReadersIfReleased keeps the process-local exit proof while the durable
+// hold still exists. A cleanup_unknown hold deliberately outlives the worker;
+// dropping its proof here would make the maintenance recovery page unusable
+// (the exact failure mode this guards). Only a released hold may forget it.
+func forgetReadersIfReleased(db *sql.DB, id, owner string) {
+	if db == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	var active int
+	if err := db.QueryRowContext(ctx, "SELECT COUNT(*) FROM project_activity WHERE activity_id=? AND released_at IS NULL", id).Scan(&active); err != nil {
+		// Unknown state: retaining the proof is conservative and recoverable.
+		return
+	}
+	if active == 0 {
+		configstate.ForgetActivityReaders(id, owner)
 	}
 }
 
