@@ -785,6 +785,8 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 
 		// 列仓库分支/tag(代码管理区 · Story 8-18):供前端触发时分支/commit 下拉。o.refsLister 为 nil → 503。
 		ar.Get("/projects/{id}/refs", makeListRefsHandler(p, v, o.refsLister))
+		// 最近触发分支(手动触发/部署弹窗快捷选择)。只读，最多 3 条。
+		ar.Get("/projects/{id}/recent-branches", makeRecentBranchesHandler(o.runs))
 		ar.Get("/projects/{id}/commits", makeListCommitsHandler(p, v, o.refsLister))
 		ar.Get("/projects/{id}/runner", makeGetRunnerHandler(o.runnerConfig))
 		ar.Put("/projects/{id}/runner", makeSaveRunnerHandler(o.runnerConfig, aud))

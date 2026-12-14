@@ -68,6 +68,8 @@ export default {
   triggerSub: '{name} · elige una rama y crea una ejecución de pipeline al instante',
   branch: 'Rama',
   branchHint: '(opcional, déjalo vacío para usar la rama predeterminada del proyecto)',
+  recentBranches: 'Ramas recientes',
+  recentBranchesAria: 'Elegir una rama reciente',
   commit: 'Commit',
   commitHint: '(opcional, déjalo vacío para usar el HEAD de la rama)',
   commitPlaceholder: 'p. ej. a3f1c2d',

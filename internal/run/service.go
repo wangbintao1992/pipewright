@@ -54,6 +54,8 @@ type Service interface {
 	// 最近一条 status=success 的运行(Story 7.3 / FR-25 成功/失败差异对比)。
 	// 用于「本次失败运行 → 上一次成功运行」对比的基线选取。无匹配 → ErrNotFound。
 	LastSuccessfulRun(ctx context.Context, projectID, branch string, before time.Time) (*Run, error)
+	// RecentBranches 返回项目最近使用过的触发分支(最多 3 条),供手动触发/部署弹窗快捷选择。
+	RecentBranches(ctx context.Context, projectID string, limit int) ([]RecentBranch, error)
 
 	// SetFailureLog 持久化某次运行的失败日志原文(脱敏前)。供 runner 失败路径 / 重试用。
 	// 不存在 → ErrNotFound。

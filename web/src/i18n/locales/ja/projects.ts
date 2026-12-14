@@ -68,6 +68,8 @@ export default {
   triggerSub: '{name} · ブランチを指定してパイプライン実行をすぐに作成します',
   branch: 'ブランチ',
   branchHint: '（任意。空欄の場合はプロジェクトのデフォルトブランチを使用）',
+  recentBranches: '前回のデプロイブランチ',
+  recentBranchesAria: '前回のデプロイブランチを選択',
   commit: 'Commit',
   commitHint: '（任意。空欄の場合はブランチの HEAD を使用）',
   commitPlaceholder: '例:a3f1c2d',

@@ -20,6 +20,7 @@ vi.mock('../api/projects',()=>({listProjects:vi.fn(),createProject:vi.fn(),updat
 vi.mock('../api/credentials',()=>({listCredentials:vi.fn(),createCredential:vi.fn()}))
 vi.mock('../api/runs',()=>({triggerManual:vi.fn()}))
 vi.mock('../api/refs',()=>({listRefs:vi.fn(),listCommits:vi.fn()}))
+vi.mock('../api/recentBranches',()=>({listRecentBranches:vi.fn(async()=>[])}))
 vi.mock('../api/parameters',()=>({getParameters:vi.fn(),validateParamValues:()=>null}))
 const p:Project={id:'a',name:'Project A',repoUrl:'https://git.example/a',defaultBranch:'main',credentialId:'c',credentialName:'Credential',pacEnabled:false,prStatusEnabled:false,tags:[],lastRunStatus:null,targetServers:[],createdAt:'now',updatedAt:'now'}
 const c={id:'c',name:'Credential',type:'git_token' as const,scope:'',username:'',maskedValue:'masked',createdAt:'now',lastUsedAt:null}

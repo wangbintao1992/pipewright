@@ -7,6 +7,7 @@ import { useSessionStore } from '../stores/session'
 import { listProjects, createProject, updateProject, type Project } from '../api/projects'
 import { listCredentials } from '../api/credentials'
 import { listRefs, listCommits } from '../api/refs'
+import { listRecentBranches } from '../api/recentBranches'
 import { getParameters } from '../api/parameters'
 import { resetOnboarding } from '../composables/useOnboarding'
 
@@ -16,6 +17,7 @@ vi.mock('vue-router', () => ({ useRouter: () => navigation, useRoute: () => rout
 vi.mock('../api/projects', () => ({ listProjects: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), deleteProject: vi.fn(), testClone: vi.fn() }))
 vi.mock('../api/credentials', () => ({ listCredentials: vi.fn(), createCredential: vi.fn() }))
 vi.mock('../api/refs', () => ({ listRefs: vi.fn(), listCommits: vi.fn() }))
+vi.mock('../api/recentBranches', () => ({ listRecentBranches: vi.fn(async () => []) }))
 vi.mock('../api/runs', () => ({ triggerManual: vi.fn() }))
 vi.mock('../api/parameters', () => ({ getParameters: vi.fn(), validateParamValues: () => null }))
 
@@ -122,5 +124,25 @@ describe('project tags', () => {
     await view.get('.modal-form').trigger('submit')
     await flushPromises()
     expect(updateProject).toHaveBeenCalledWith('a', { name: 'Backend App', tags: ['backend', 'prod', 'ops'] }, undefined, expect.any(Object))
+  })
+
+  it('prefills the last deployed branch and offers up to three recent branch choices', async () => {
+    vi.mocked(listRecentBranches).mockResolvedValue([
+      { branch: 'release/last', lastUsedAt: '2026-12-14T10:00:00Z' },
+      { branch: 'develop', lastUsedAt: '2026-12-13T10:00:00Z' },
+      { branch: 'feature/x', lastUsedAt: '2026-12-12T10:00:00Z' },
+      { branch: 'fourth', lastUsedAt: '2026-12-11T10:00:00Z' },
+    ])
+    const view = await open()
+    await view.get('.project-card .action-btn--run').trigger('click')
+    await flushPromises()
+    expect((view.get('#trigger-branch').element as HTMLInputElement).value).toBe('release/last')
+    const chips = view.findAll('.recent-branch')
+    expect(chips).toHaveLength(3)
+    expect(chips.map((chip) => chip.text())).toEqual(['release/last', 'develop', 'feature/x'])
+
+    await chips[1].trigger('click')
+    expect((view.get('#trigger-branch').element as HTMLInputElement).value).toBe('develop')
+    expect(view.get('#trigger-branch').classes()).not.toContain('field-input--error')
   })
 })

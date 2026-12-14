@@ -17,6 +17,7 @@ vi.mock('vue-router', () => ({ useRouter: () => navigation, useRoute: () => rout
 vi.mock('../api/projects', () => ({ listProjects: vi.fn(), createProject: vi.fn(), updateProject: vi.fn(), deleteProject: vi.fn(), testClone: vi.fn() }))
 vi.mock('../api/credentials', () => ({ listCredentials: vi.fn(), createCredential: vi.fn() }))
 vi.mock('../api/refs', () => ({ listRefs: vi.fn(), listCommits: vi.fn() }))
+vi.mock('../api/recentBranches', () => ({ listRecentBranches: vi.fn(async () => []) }))
 vi.mock('../api/runs', () => ({ triggerManual: vi.fn() }))
 vi.mock('../api/parameters', () => ({ getParameters: vi.fn(), validateParamValues: () => null }))
 const p: Project = { id: 'a', name: 'A', repoUrl: 'https://internal.example/repo', defaultBranch: 'main', credentialId: '', credentialName: '',

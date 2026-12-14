@@ -68,6 +68,8 @@ export default {
   triggerSub: '{name} · 指定分支並立即建立一次流水線執行',
   branch: '分支',
   branchHint: '（可選,留空使用專案預設分支）',
+  recentBranches: '上次部署分支',
+  recentBranchesAria: '選擇上次部署分支',
   commit: 'Commit',
   commitHint: '（可選,留空使用分支 HEAD）',
   commitPlaceholder: '例:a3f1c2d',

@@ -68,6 +68,8 @@ export default {
   triggerSub: '{name} · 브랜치를 지정하고 즉시 파이프라인 실행을 생성합니다',
   branch: '브랜치',
   branchHint: '(선택, 비워 두면 프로젝트 기본 브랜치 사용)',
+  recentBranches: '최근 배포 브랜치',
+  recentBranchesAria: '최근 배포 브랜치 선택',
   commit: 'Commit',
   commitHint: '(선택, 비워 두면 브랜치 HEAD 사용)',
   commitPlaceholder: '예: a3f1c2d',

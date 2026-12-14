@@ -17,6 +17,7 @@ import {
 import { listCredentials, createCredential, type Credential, type CredentialType } from '../api/credentials'
 import { triggerManual, type RunDetail, type TriggerManualInput } from '../api/runs'
 import { listRefs, listCommits, type GitRef, type GitCommit } from '../api/refs'
+import { listRecentBranches, type RecentBranch } from '../api/recentBranches'
 import RunParamsEditor from '../components/RunParamsEditor.vue'
 import TypedRunParams from '../components/TypedRunParams.vue'
 import CredentialSelect from '../components/projects/CredentialSelect.vue'
@@ -707,6 +708,8 @@ async function confirmDelete(): Promise<void> {
 const triggerModalOpen   = ref(false)
 const triggerProject     = ref<Project | null>(null)
 const triggerForm        = ref({ branch: '', commit: '' })
+const recentBranches     = ref<RecentBranch[]>([])
+const triggerBranchTouched = ref(false)
 const triggerParams      = ref<Record<string, string>>({})
 const triggerDefs        = ref<ParamDef[]>([])
 const triggerBranchError = ref('')
@@ -724,6 +727,8 @@ function openTriggerModal(p: Project, loadReferences = true): void {
   commitOptions.value = []
   triggerProject.value     = p
   triggerForm.value        = { branch: p.defaultBranch || '', commit: '' }
+  recentBranches.value     = []
+  triggerBranchTouched.value = false
   triggerParams.value      = {}
   triggerDefs.value        = []
   triggerBranchError.value = ''
@@ -731,6 +736,7 @@ function openTriggerModal(p: Project, loadReferences = true): void {
   triggerSubmitting.value  = false
   triggerModalOpen.value   = true
   if (loadReferences) void loadBranchOptions(p.id)
+  if (loadReferences) void loadRecentBranches(p.id)
   void loadTriggerDefs(p.id)
 }
 
@@ -759,6 +765,32 @@ async function loadBranchOptions(projectId: string): Promise<void> {
     // 代码管理区未启用(503)或仓库不可达:静默,保持纯文本输入(优雅降级)。
   }
   if (scope.active() && can("run.start",projectId,true) && seq === referenceLoadSeq && triggerLoadReferences) void loadCommitOptions(projectId, triggerForm.value.branch)
+}
+
+// 最近触发分支快捷选择:最多 3 个;默认值优先使用上一次部署分支。
+async function loadRecentBranches(projectId: string): Promise<void> {
+  const seq = referenceLoadSeq
+  recentBranches.value = []
+  try {
+    const branches = await scope.run(() => listRecentBranches(projectId, scope.requestOptions))
+    if (!scope.active() || !can("run.start", projectId, true) || seq !== referenceLoadSeq || !triggerLoadReferences || triggerProject.value?.id !== projectId) return
+    recentBranches.value = branches.slice(0, 3)
+    if (!triggerBranchTouched.value && recentBranches.value.length > 0) {
+      triggerForm.value.branch = recentBranches.value[0].branch
+      onTriggerBranchInput()
+    }
+  } catch {
+    // 无历史或服务不可用:静默,保留原可输入分支框。
+  }
+}
+
+function selectRecentBranch(branch: string): void {
+  const projectId = triggerProject.value?.id
+  if (!projectId || !can("run.start", projectId, true)) return
+  triggerBranchTouched.value = true
+  triggerForm.value.branch = branch
+  triggerBranchError.value = ''
+  onTriggerBranchInput()
 }
 
 // Load commit suggestions after branch typing settles. Superseded reads can
@@ -918,7 +950,7 @@ const scope=useIdentityRequestScope(()=>{
  createModalOpen.value=false;renameModalOpen.value=false;deleteModalOpen.value=false;triggerModalOpen.value=false
  renamingProject.value=null;deletingProject.value=null;triggerProject.value=null
  inlineCredentialForm.value.secret='';createForm.value={name:'',repoUrl:'',credentialId:'',defaultBranch:'',tags:[]}
- triggerParams.value={};triggerDefs.value=[];branchOptions.value=[];commitOptions.value=[]
+ triggerParams.value={};triggerDefs.value=[];branchOptions.value=[];commitOptions.value=[];recentBranches.value=[];triggerBranchTouched.value=false
 })
 watch(()=>[createPermission.allowed.value,credentialCreatePermission.allowed.value,
  renamingProject.value?can('project.edit',renamingProject.value.id):true,
@@ -1393,12 +1425,31 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               :disabled="triggerSubmitting"
               :aria-invalid="triggerBranchError ? 'true' : undefined"
               :aria-describedby="triggerBranchError ? 'trigger-branch-err' : undefined"
-              @input="onTriggerBranchInput"
+              @input="triggerBranchTouched = true; onTriggerBranchInput()"
             />
             <!-- 代码管理区:真实分支/tag 下拉建议(空则纯文本输入,优雅降级) -->
             <datalist id="trigger-branch-options">
               <option v-for="r in branchOptions" :key="r.name" :value="r.name" />
             </datalist>
+            <!-- 最近部署分支:最多 3 个,点选快速填入;原输入框保持可编辑 -->
+            <div
+              v-if="recentBranches.length"
+              class="recent-branches"
+              role="group"
+              :aria-label="t('projects.recentBranchesAria')"
+            >
+              <span class="recent-branches-label">{{ t('projects.recentBranches') }}</span>
+              <button
+                v-for="item in recentBranches"
+                :key="item.branch"
+                type="button"
+                class="recent-branch"
+                :class="{ 'recent-branch--active': triggerForm.branch === item.branch }"
+                :title="item.lastUsedAt"
+                :disabled="triggerSubmitting"
+                @click="selectRecentBranch(item.branch)"
+              >{{ item.branch }}</button>
+            </div>
             <span
               v-if="triggerBranchError"
               id="trigger-branch-err"
@@ -3002,6 +3053,58 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
 .field-input--mono {
   font-family: var(--font-mono);
   font-size: 0.8rem;
+}
+
+/* recent deployment branch quick-pick */
+.recent-branches {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-top: 2px;
+}
+
+.recent-branches-label {
+  font-size: 0.74rem;
+  color: var(--color-faint);
+}
+
+.recent-branch {
+  max-width: 14rem;
+  padding: 3px 9px;
+  border: 1px solid var(--color-border);
+  border-radius: 999px;
+  background: var(--color-inset);
+  color: var(--color-dim);
+  font-family: var(--font-mono);
+  font-size: 0.74rem;
+  line-height: 1.4;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  cursor: pointer;
+  transition: color var(--duration-fast), border-color var(--duration-fast), background-color var(--duration-fast);
+}
+
+.recent-branch:hover:not(:disabled) {
+  color: var(--color-text);
+  border-color: var(--color-border-strong);
+}
+
+.recent-branch--active {
+  color: var(--color-primary);
+  border-color: var(--color-primary);
+  background: var(--color-primary-soft);
+}
+
+.recent-branch:focus-visible {
+  outline: 2px solid var(--color-primary);
+  outline-offset: 1px;
+}
+
+.recent-branch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
 
 /* Select / dropdown */

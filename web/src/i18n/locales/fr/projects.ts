@@ -68,6 +68,8 @@ export default {
   triggerSub: '{name} · choisissez une branche et créez une exécution de pipeline immédiatement',
   branch: 'Branche',
   branchHint: '(facultatif, laissez vide pour utiliser la branche par défaut du projet)',
+  recentBranches: 'Branches récentes',
+  recentBranchesAria: 'Choisir une branche récente',
   commit: 'Commit',
   commitHint: '(facultatif, laissez vide pour utiliser le HEAD de la branche)',
   commitPlaceholder: 'ex. a3f1c2d',
