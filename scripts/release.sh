@@ -79,6 +79,29 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 [[ "$BRANCH" != "HEAD" ]] || die "当前是 detached HEAD,无法发布"
 [[ "$BRANCH" == "master" ]] || warn "当前分支是 $BRANCH,不是 master"
 
+# 部分是网络/代理环境会阻断 github.com:22;探测失败后改用 HTTPS + gh 凭据。
+HTTPS_URL="https://github.com/$REPO.git"
+USE_HTTPS=0
+if ! GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' git ls-remote --exit-code origin HEAD >/dev/null 2>&1; then
+  warn "无法通过 SSH 访问 origin,改用 HTTPS(gh 凭据)"
+  USE_HTTPS=1
+fi
+gh_git() { git -c 'credential.helper=!gh auth git-credential' "$@"; }
+remote_ls() {
+  if [[ "$USE_HTTPS" -eq 1 ]]; then gh_git ls-remote "$HTTPS_URL" "$@"; else git ls-remote origin "$@"; fi
+}
+push_ref() {
+  if [[ "$USE_HTTPS" -eq 1 ]]; then
+    gh_git push "$HTTPS_URL" "$@"
+    return
+  fi
+  if git push origin "$@"; then
+    return 0
+  fi
+  warn "SSH 推送失败,改用 HTTPS(gh 凭据)重试"
+  gh_git push "$HTTPS_URL" "$@"
+}
+
 if [[ -z "$VERSION" ]]; then
   printf '请输入发布版本号(如 1.8.1): '
   read -r VERSION
@@ -104,9 +127,9 @@ if git rev-parse -q --verify "refs/tags/$TAG" >/dev/null; then
 fi
 
 # 远端 tag 必须指向同一提交(支持“tag 已推、Release 未建”的断点续跑)。
-REMOTE_TAG_SHA="$(git ls-remote --tags origin "refs/tags/$TAG^{}" | awk '{print $1}' | head -1)"
+REMOTE_TAG_SHA="$(remote_ls --tags "refs/tags/$TAG^{}" | awk '{print $1}' | head -1)"
 if [[ -z "$REMOTE_TAG_SHA" ]]; then
-  REMOTE_TAG_SHA="$(git ls-remote --tags origin "refs/tags/$TAG" | awk '{print $1}' | head -1)"
+  REMOTE_TAG_SHA="$(remote_ls --tags "refs/tags/$TAG" | awk '{print $1}' | head -1)"
 fi
 if [[ -n "$REMOTE_TAG_SHA" && "$REMOTE_TAG_SHA" != "$HEAD_SHA" ]]; then
   die "远端 tag $TAG 指向 $REMOTE_TAG_SHA,不是当前 HEAD($HEAD_SHA)"
@@ -133,14 +156,14 @@ if [[ "$ASSUME_YES" -ne 1 ]]; then
 fi
 
 info "推送分支 $BRANCH"
-git push origin "$BRANCH"
+push_ref "$BRANCH"
 
 if [[ "$TAG_EXISTS" -eq 0 ]]; then
   info "创建 tag $TAG"
   git tag -a "$TAG" -m "$TAG"
 fi
 info "推送 tag $TAG"
-git push origin "$TAG"
+push_ref "$TAG"
 
 find_release_run() {
   gh run list -R "$REPO" --workflow release.yml --limit 30 \
