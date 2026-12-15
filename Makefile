@@ -11,7 +11,7 @@ DATE    ?= $(shell date -u +%Y-%m-%dT%H:%M:%SZ)
 VPKG    := github.com/huangchengsir/pipewright/internal/version
 LDFLAGS := -s -w -X $(VPKG).Version=$(VERSION) -X $(VPKG).Commit=$(COMMIT) -X $(VPKG).Date=$(DATE)
 
-.PHONY: all build embed-frontend go-build test vet fmt fmt-check mem-check dev run version clean
+.PHONY: all build embed-frontend go-build test vet fmt fmt-check mem-check dev run version release clean
 
 all: build
 
@@ -51,6 +51,10 @@ dev:
 ## version: 打印将注入二进制的版本元数据(调试发版用)
 version:
 	@echo "VERSION=$(VERSION)"; echo "COMMIT=$(COMMIT)"; echo "DATE=$(DATE)"
+
+## release: 一键发布 GitHub Release(交互输入版本号;只发布,不部署)
+release:
+	bash scripts/release.sh
 
 run: go-build
 	./$(BIN)

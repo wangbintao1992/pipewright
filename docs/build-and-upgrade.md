@@ -233,9 +233,41 @@ sqlite3 /var/lib/pipewright/pipewright.db \
 
 ---
 
-## 6. 回滚
+## 6. 发布新版本（GitHub Release）
 
-### 6.1 回滚二进制
+仓库自带一键发布脚本，交互输入版本号，只创建 GitHub Release，不部署任何环境。
+
+```bash
+make release
+# 或直接指定版本
+scripts/release.sh -v 1.8.2
+```
+
+脚本会：
+
+1. 校验版本号、工作区、tag 与已有 Release
+2. 推送当前分支和 annotated tag
+3. 等待 GitHub Actions 的 `release` workflow
+4. 若 workflow 未启动，回退到本机 `goreleaser`（跳过 Docker 镜像）
+5. 校验 Release 资产包含 `checksums.txt`
+
+常用参数：
+
+| 参数 | 说明 |
+|---|---|
+| `-v, --version` | 直接指定版本，如 `1.8.2` / `v1.8.2` |
+| `-y, --yes` | 跳过最终确认 |
+| `--local` | 不等 Actions，直接用本机 GoReleaser |
+
+依赖：git、已登录的 `gh`；回退模式还需要 `goreleaser`（以及 npm）。等待 Actions 启动的时长可用 `RELEASE_WAIT_SECONDS` 调整（默认 60 秒）。
+
+> 发布完成后仍需按第 5 节手动升级生产；脚本不会重启或替换任何服务。
+
+---
+
+## 7. 回滚
+
+### 7.1 回滚二进制
 
 ```bash
 sudo systemctl stop pipewright
@@ -247,7 +279,7 @@ sudo systemctl start pipewright
 
 新版本期间写入的新数据会保留在数据库中（旧版本不读取）。如果再次升级，新功能数据仍可用。
 
-### 6.2 完全恢复（含数据库）
+### 7.2 完全恢复（含数据库）
 
 如果必须恢复到升级前状态：
 
@@ -263,7 +295,7 @@ sudo systemctl start pipewright
 
 ---
 
-## 7. 常见问题
+## 8. 常见问题
 
 ### 升级后页面像“空了”
 
@@ -308,11 +340,11 @@ sudo chown -R root:root /var/lib/pipewright
 
 ---
 
-## 8. 迁移记录
+## 9. 迁移记录
 
 - [2026-12-11 Pipewright 1.7.0 生产迁移](migrations/2026-12-11-pipewright-1.7.0.md)
 
-## 9. 相关文档
+## 10. 相关文档
 
 - [多分支集成与自动合并](integration-branches.md)
 - [指向自有仓库的内置升级流程](self-update-from-fork.md)
