@@ -308,7 +308,7 @@ func (b *Builder) runRecoveryStage(ctx context.Context, r *run.Run, stage pipeli
 			case isBuildImageJob(jb.Type):
 				return copyBuilder.runBuildImageJobIsolated(nodeCtx, sink, recorder, r, jb, stage, proj, settings, false)
 			case isDeployJob(jb.Type):
-				e := copyBuilder.runDeployJobWithEnvironment(nodeCtx, recorder, jb, r.ID, r.Trigger.Params, settings, r.Trigger.ResolvedEnvironment, stage)
+				e := copyBuilder.runDeployJobWithEnvironment(nodeCtx, recorder, jb, r.ID, deployTemplateContext(r), settings, r.Trigger.ResolvedEnvironment, stage)
 				if e == nil {
 					external = "verified"
 				}

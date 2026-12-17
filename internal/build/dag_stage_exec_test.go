@@ -571,6 +571,29 @@ func TestRunDeployJobPassesImageParams(t *testing.T) {
 	}
 }
 
+// TestDeployTemplateContextExposesBranch 证部署节点的 {{branch}}/{{commit}} 等内置变量
+// 来自本次运行,且运行参数不能覆盖内置变量(防止手动参数把部署分支改掉)。
+func TestDeployTemplateContextExposesBranch(t *testing.T) {
+	dep := &stubStageDeployer{}
+	b := &Builder{deployer: dep}
+	r := &run.Run{ID: "run-1", Trigger: run.Trigger{
+		Branch: "dailyTask", Commit: "abc1234", ResolvedEnvironment: "test",
+		Params: map[string]string{"branch": "evil", "FOO": "bar"},
+	}}
+	jb := pipeline.Job{ID: "d", Name: "部署", Type: "deploy_ssh", Config: map[string]any{
+		"serverId":       "srv-1",
+		"artifactType":   "command",
+		"restartCommand": `GIT_BRANCH="{{branch}}" COMMIT="{{commit}}" RUN="{{runId}}" ENV="{{environment}}" FOO="{{FOO}}" KEEP="{{unknown}}"`,
+	}}
+	if err := b.runDeployJobWithEnvironment(context.Background(), &fakeReporter{}, jb, r.ID, deployTemplateContext(r), nil, "test"); err != nil {
+		t.Fatalf("runDeployJobWithEnvironment: %v", err)
+	}
+	want := `GIT_BRANCH="dailyTask" COMMIT="abc1234" RUN="run-1" ENV="test" FOO="bar" KEEP="{{unknown}}"`
+	if got := dep.gotCfg["restartCommand"]; got != want {
+		t.Fatalf("restartCommand 模板渲染错:\n got: %s\nwant: %s", got, want)
+	}
+}
+
 // ─── 阶段内 job 级 DAG 并发执行(横串竖并)─────────────────────────────────────────
 
 // orderDriver 线程安全记录 RunToolchain 的调用顺序(按 image),并可按 image 配退出码 + 阻塞时长。

@@ -88,6 +88,23 @@ func renderTemplate(tpl string, ctx map[string]string) string {
 	})
 }
 
+// deployTemplateContext 汇总部署节点(restartCommand / deployPath)的模板变量:
+// 运行参数 + 内置 branch / commit / runId / environment。内置变量最后写入,
+// 运行参数不能覆盖它们,避免把部署目标分支/环境改成别的值。
+func deployTemplateContext(r *run.Run) map[string]string {
+	ctx := make(map[string]string, len(r.Trigger.Params)+4)
+	for k, v := range r.Trigger.Params {
+		if k != "" {
+			ctx[k] = v
+		}
+	}
+	ctx["branch"] = r.Trigger.Branch
+	ctx["commit"] = r.Trigger.Commit
+	ctx["runId"] = r.ID
+	ctx["environment"] = r.Trigger.ResolvedEnvironment
+	return ctx
+}
+
 // isDeployJob 判断是否「SSH 部署」类节点(deploy_ssh 通用 / deploy_frontend 前端部署模板)。
 func isDeployJob(jobType string) bool {
 	t := strings.TrimSpace(jobType)
@@ -352,7 +369,7 @@ func NewStageExecutor(b *Builder, reportSink TestReportSink) dagrun.StageExecuto
 				}
 				_ = rep.JobRunning(ctx, jb.ID)
 				jrep := rep.JobReporter(jb.ID)
-				if err := b.runDeployJobWithEnvironment(ctx, jrep, jb, r.ID, r.Trigger.Params, settings, r.Trigger.ResolvedEnvironment, stage); err != nil {
+				if err := b.runDeployJobWithEnvironment(ctx, jrep, jb, r.ID, deployTemplateContext(r), settings, r.Trigger.ResolvedEnvironment, stage); err != nil {
 					_ = rep.JobDone(ctx, jb.ID, run.StepFailed)
 					return err
 				}
@@ -499,7 +516,7 @@ func (b *Builder) runStageJobsDAG(
 			case isBuildImageJob(jb.Type):
 				return b.runBuildImageJobIsolated(ctx, jsink, jrep, r, jb, stage, proj, settings, hasPushJob)
 			case isDeployJob(jb.Type):
-				return b.runDeployJobWithEnvironment(ctx, jrep, jb, r.ID, r.Trigger.Params, settings, r.Trigger.ResolvedEnvironment, stage)
+				return b.runDeployJobWithEnvironment(ctx, jrep, jb, r.ID, deployTemplateContext(r), settings, r.Trigger.ResolvedEnvironment, stage)
 			case strings.TrimSpace(jb.Type) == "push_image":
 				return b.runPushImageJob(ctx, r, stage, jb, jrep, proj, settings, images)
 			case strings.TrimSpace(jb.Type) == "notify":
@@ -683,7 +700,7 @@ func (b *Builder) runDeployJob(ctx context.Context, rep dagrun.StageReporter, jb
 	return b.runDeployJobWithEnvironment(ctx, rep, jb, runID, params, nil, "", stages...)
 }
 
-func (b *Builder) runDeployJobWithEnvironment(ctx context.Context, rep dagrun.StageReporter, jb pipeline.Job, runID string, params map[string]string, settings *pipeline.Settings, envName string, stages ...pipeline.Stage) error {
+func (b *Builder) runDeployJobWithEnvironment(ctx context.Context, rep dagrun.StageReporter, jb pipeline.Job, runID string, tplCtx map[string]string, settings *pipeline.Settings, envName string, stages ...pipeline.Stage) error {
 	if b.deployer == nil {
 		run.RecordExecution(rep, run.ExecutionStub)
 		_ = rep.Log(ctx, streamStdout, "· 部署节点:部署服务未注入,跳过")
@@ -698,10 +715,10 @@ func (b *Builder) runDeployJobWithEnvironment(ctx context.Context, rep dagrun.St
 	cfg := map[string]string{}
 	// deployPath / restartCommand 支持 {{param}} 占位:用本次运行参数渲染(命令型部署据此让
 	// 「本地端口 / 穿透端口」等随运行参数变化;非配置类部署不写占位 → renderTemplate 零开销直返)。
-	if dp := renderTemplate(cfgString(jb.Config, "deployPath"), params); dp != "" {
+	if dp := renderTemplate(cfgString(jb.Config, "deployPath"), tplCtx); dp != "" {
 		cfg["releaseBase"] = dp
 	}
-	if rc := renderTemplate(cfgString(jb.Config, "restartCommand"), params); rc != "" {
+	if rc := renderTemplate(cfgString(jb.Config, "restartCommand"), tplCtx); rc != "" {
 		cfg["restartCommand"] = rc
 	}
 	// 镜像产物部署参数(#51)透传:deploy.DeployForStage 经这些键挑镜像产物并组装
