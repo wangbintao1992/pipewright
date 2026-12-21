@@ -271,6 +271,9 @@ func (s *Store) migrate() error {
 	if _, err := s.DB.Exec(s.schemaMigrationsDDL()); err != nil {
 		return fmt.Errorf("create schema_migrations: %w", err)
 	}
+	if err := s.renameForkMigrations(); err != nil {
+		return err
+	}
 
 	fsys, glob := s.migrationFS()
 	entries, err := fs.Glob(fsys, glob)
@@ -298,6 +301,37 @@ func (s *Store) migrate() error {
 		}
 		if err := s.applyMigration(version, string(sqlText)); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// renameForkMigrations rewrites the fork-only migration version keys that were
+// deployed before syncing upstream migrations (upstream now owns 0073..0077).
+// The tables already exist on those installs, so renaming the tracking rows
+// lets the runner skip the renumbered files instead of re-applying DDL.
+func (s *Store) renameForkMigrations() error {
+	renames := [][2]string{
+		{"0073_project_tags", "0078_project_tags"},
+		{"0074_run_concurrency_settings", "0079_run_concurrency_settings"},
+	}
+	for _, r := range renames {
+		var oldCount int
+		if err := s.DB.QueryRow(`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, r[0]).Scan(&oldCount); err != nil {
+			return fmt.Errorf("check fork migration %s: %w", r[0], err)
+		}
+		if oldCount == 0 {
+			continue
+		}
+		var newCount int
+		if err := s.DB.QueryRow(`SELECT COUNT(1) FROM schema_migrations WHERE version = ?`, r[1]).Scan(&newCount); err != nil {
+			return fmt.Errorf("check fork migration %s: %w", r[1], err)
+		}
+		if newCount > 0 {
+			continue
+		}
+		if _, err := s.DB.Exec(`UPDATE schema_migrations SET version = ? WHERE version = ?`, r[1], r[0]); err != nil {
+			return fmt.Errorf("rename fork migration %s: %w", r[0], err)
 		}
 	}
 	return nil

@@ -1,4 +1,4 @@
--- 0073 project_tags: project business tags (not Git tags) used for list filtering.
+-- 0078 project_tags: project business tags (not Git tags) used for list filtering.
 -- Text is byte-preserving; the application enforces count/length limits.
 CREATE TABLE IF NOT EXISTS project_tags (
     project_id TEXT COLLATE "C" NOT NULL,

@@ -1,4 +1,4 @@
--- 0074 run_concurrency_settings(MySQL): global cap on concurrently running pipelines.
+-- 0079 run_concurrency_settings(MySQL): global cap on concurrently running pipelines.
 -- Explicit storage so the new table does not depend on server defaults.
 CREATE TABLE IF NOT EXISTS run_concurrency_settings (
     id             INT NOT NULL,

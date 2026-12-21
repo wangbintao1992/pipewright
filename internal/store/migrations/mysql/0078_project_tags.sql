@@ -1,4 +1,4 @@
--- 0073 project_tags(MySQL): project business tags (not Git tags) used for list filtering.
+-- 0078 project_tags(MySQL): project business tags (not Git tags) used for list filtering.
 -- Explicit storage so the new table does not depend on server defaults.
 CREATE TABLE IF NOT EXISTS project_tags (
     project_id VARCHAR(64) NOT NULL,

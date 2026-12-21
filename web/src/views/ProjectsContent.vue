@@ -20,6 +20,7 @@ import { listRefs, listCommits, type GitRef, type GitCommit } from '../api/refs'
 import { listRecentBranches, type RecentBranch } from '../api/recentBranches'
 import RunParamsEditor from '../components/RunParamsEditor.vue'
 import TypedRunParams from '../components/TypedRunParams.vue'
+import RunParameterPresets from '../components/RunParameterPresets.vue'
 import CredentialSelect from '../components/projects/CredentialSelect.vue'
 import TagInput from '../components/projects/TagInput.vue'
 import { getParameters, validateParamValues, type ParamDef } from '../api/parameters'
@@ -1135,7 +1136,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
       </p>
 
       <ul class="project-grid" role="list">
-        <PermissionGate v-for="project in filteredProjects" :key="project.id" :query="query('project.read',project.id)"><li class="project-card">
+        <PermissionGate v-for="project in filteredProjects" :key="project.id" :query="query('project.read',project.id)"><li :id="'usage-project-' + project.id" class="project-card">
           <!-- Card header: name + status badge -->
           <div class="card-header">
             <div class="project-icon" aria-hidden="true">
@@ -1486,6 +1487,12 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               {{ t('projects.params') }}
               <span class="field-hint-inline">{{ triggerDefs.length ? t('projects.paramsHintTyped') : t('projects.paramsHintFree') }}</span>
             </label>
+            <RunParameterPresets
+              :key="`preset-${triggerProject.id}`"
+              :project-id="triggerProject.id"
+              :disabled="triggerSubmitting"
+              v-model="triggerParams"
+            />
             <TypedRunParams
               v-if="triggerDefs.length"
               :key="`typed-${triggerProject.id}`"
@@ -2299,6 +2306,8 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
   animation: card-in 0.4s var(--ease-out-expo) both;
   transition: border-color var(--duration-fast), box-shadow var(--duration-fast), transform var(--duration-fast);
 }
+
+.project-card:target { outline: 2px solid var(--color-primary); outline-offset: -2px; }
 
 .project-card:hover {
   border-color: var(--color-border-strong);

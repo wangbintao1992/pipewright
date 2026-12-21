@@ -84,7 +84,7 @@ func checkManifest(ctx context.Context, tx *sql.Tx, d store.Dialect) error {
 	}
 	var count int
 	var latest string
-	if tx.QueryRowContext(ctx, "SELECT COUNT(*),MAX(version) FROM schema_migrations").Scan(&count, &latest) != nil || count != 73 || latest != "0074_run_concurrency_settings" {
+	if tx.QueryRowContext(ctx, "SELECT COUNT(*),MAX(version) FROM schema_migrations").Scan(&count, &latest) != nil || count != 78 || latest != "0079_run_concurrency_settings" {
 		return fmt.Errorf("dbmigration: schema migration versions: %w", ErrMismatch)
 	}
 	return nil

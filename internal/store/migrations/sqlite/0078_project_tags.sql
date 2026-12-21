@@ -1,4 +1,4 @@
--- 0073 project_tags:项目业务标签(非 Git tag),用于项目列表筛选。
+-- 0078 project_tags:项目业务标签(非 Git tag),用于项目列表筛选。
 -- 每个项目可挂多个标签;标签为纯文本,不参与鉴权、不含秘密。
 --   project_id : FK → projects.id;删项目级联删标签
 --   tag        : 标签文本(应用层限制数量与长度)
