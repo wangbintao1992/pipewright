@@ -28,6 +28,7 @@ import (
 	"github.com/huangchengsir/pipewright/internal/audit"
 	"github.com/huangchengsir/pipewright/internal/auth"
 	"github.com/huangchengsir/pipewright/internal/authlogin"
+	"github.com/huangchengsir/pipewright/internal/branchworkspace"
 	"github.com/huangchengsir/pipewright/internal/chain"
 	"github.com/huangchengsir/pipewright/internal/configdraft"
 	"github.com/huangchengsir/pipewright/internal/cron"
@@ -146,6 +147,7 @@ type options struct {
 	retention              *retention.Service
 	runConcurrency         *run.GlobalConcurrencyService
 	integrationZone        *integrationzone.Service
+	branchWorkspace        *branchworkspace.Service
 	proxy                  proxy.Service
 	dnsProviders           dnsprovider.Service
 	previewEnvs            PreviewService
@@ -402,6 +404,11 @@ func WithRunConcurrency(s *run.GlobalConcurrencyService) Option {
 
 func WithIntegrationZone(s *integrationzone.Service) Option {
 	return func(o *options) { o.integrationZone = s }
+}
+
+// WithBranchWorkspace 注入多分支工作区服务(固定合并到 test 并继续部署)。
+func WithBranchWorkspace(s *branchworkspace.Service) Option {
+	return func(o *options) { o.branchWorkspace = s }
 }
 
 // WithProxy 注入自动 HTTPS + 域名反向代理服务(R1),挂载 /api/proxy/routes* 路由
@@ -743,6 +750,12 @@ func New(webFS fs.FS, authn auth.Authenticator, opts ...Option) http.Handler {
 		// 手动触发创建运行(Story 3.2):认证 + CSRF;actor=admin;返 201 run-detail DTO。
 		// o.parameters 非 nil 时,据项目参数定义校验 + 强转 + 填默认(typed params,P0);无定义则透传。
 		ar.Post("/projects/{id}/runs", makeManualRunHandler(rs, o.parameters, aud))
+
+		// 多分支工作区:查看当前工作区分支、合并所选分支到 test 并继续部署。
+		if o.branchWorkspace != nil {
+			ar.Get("/projects/{id}/branch-workspace", makeGetBranchWorkspaceHandler(o.branchWorkspace, rs))
+			ar.Post("/projects/{id}/branch-workspace/merge-run", makeMergeBranchWorkspaceHandler(o.branchWorkspace, rs, o.parameters, aud))
+		}
 
 		// 账户设置(Story 1.7):改口令 / 会话列表 / 撤销会话。ac 为 nil 时 handler 返回 503。
 		// 改口令、撤销会话为写方法,过 auth + CSRF;列表为 GET,过 auth。

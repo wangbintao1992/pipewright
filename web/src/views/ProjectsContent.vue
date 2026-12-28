@@ -18,6 +18,7 @@ import { listCredentials, createCredential, type Credential, type CredentialType
 import { triggerManual, type RunDetail, type TriggerManualInput } from '../api/runs'
 import { listRefs, listCommits, type GitRef, type GitCommit } from '../api/refs'
 import { listRecentBranches, type RecentBranch } from '../api/recentBranches'
+import { getBranchWorkspace, mergeBranchWorkspace, type BranchWorkspaceApiError } from '../api/branchWorkspace'
 import RunParamsEditor from '../components/RunParamsEditor.vue'
 import TypedRunParams from '../components/TypedRunParams.vue'
 import RunParameterPresets from '../components/RunParameterPresets.vue'
@@ -711,6 +712,11 @@ const triggerProject     = ref<Project | null>(null)
 const triggerForm        = ref({ branch: '', commit: '' })
 const recentBranches     = ref<RecentBranch[]>([])
 const triggerBranchTouched = ref(false)
+const workspaceBranches  = ref<string[]>([])
+const repoBranches       = ref<string[]>([])
+const selectedMergeBranches = ref<string[]>([])
+const workspaceTargetBranch = ref('test')
+const mergeConflict      = ref<{ branch: string; paths: string[] } | null>(null)
 const triggerParams      = ref<Record<string, string>>({})
 const triggerDefs        = ref<ParamDef[]>([])
 const triggerBranchError = ref('')
@@ -719,6 +725,13 @@ const triggerSubmitting  = ref(false)
 let triggerLoadReferences = true
 let referenceLoadSeq = 0
 
+const workspaceBranchList = computed(() =>
+  workspaceBranches.value.filter(b => b !== workspaceTargetBranch.value),
+)
+const otherBranchList = computed(() =>
+  repoBranches.value.filter(b => b !== workspaceTargetBranch.value && !workspaceBranches.value.includes(b)),
+)
+
 function openTriggerModal(p: Project, loadReferences = true): void {
   if (!can("run.start",p.id,true)) return
   triggerLoadReferences = loadReferences
@@ -726,6 +739,11 @@ function openTriggerModal(p: Project, loadReferences = true): void {
   cancelCommitOptions()
   branchOptions.value = []
   commitOptions.value = []
+  repoBranches.value = []
+  workspaceBranches.value = []
+  selectedMergeBranches.value = []
+  workspaceTargetBranch.value = 'test'
+  mergeConflict.value = null
   triggerProject.value     = p
   triggerForm.value        = { branch: p.defaultBranch || '', commit: '' }
   recentBranches.value     = []
@@ -737,8 +755,38 @@ function openTriggerModal(p: Project, loadReferences = true): void {
   triggerSubmitting.value  = false
   triggerModalOpen.value   = true
   if (loadReferences) void loadBranchOptions(p.id)
+  if (loadReferences) void loadBranchWorkspace(p.id)
   if (loadReferences) void loadRecentBranches(p.id)
   void loadTriggerDefs(p.id)
+}
+
+// 当前多分支工作区:展示已保存的工作区分支(默认勾选)以及仓库其他分支。
+async function loadBranchWorkspace(projectId: string): Promise<void> {
+  const seq = referenceLoadSeq
+  try {
+    const ws = await scope.run(() => getBranchWorkspace(projectId, scope.requestOptions))
+    if (!scope.active() || !can("run.start", projectId, true) || seq !== referenceLoadSeq || !triggerLoadReferences || triggerProject.value?.id !== projectId) return
+    workspaceTargetBranch.value = ws.targetBranch || 'test'
+    workspaceBranches.value = (ws.branches ?? []).filter(b => b && b !== workspaceTargetBranch.value)
+    selectedMergeBranches.value = [...workspaceBranches.value]
+  } catch {
+    // 旧服务/未启用:静默,保留原有手动触发分支流程。
+  }
+}
+
+function toggleMergeBranch(branch: string): void {
+  if (triggerSubmitting.value) return
+  mergeConflict.value = null
+  triggerBanner.value = ''
+  const idx = selectedMergeBranches.value.indexOf(branch)
+  if (idx >= 0) selectedMergeBranches.value.splice(idx, 1)
+  else selectedMergeBranches.value.push(branch)
+}
+
+function clearMergeSelection(): void {
+  if (!selectedMergeBranches.value.length) return
+  selectedMergeBranches.value = []
+  mergeConflict.value = null
 }
 
 // 类型化运行参数定义(P0):有定义 → 弹窗渲染类型化控件;无 → 回退自由 KV。失败静默(降级)。
@@ -761,7 +809,10 @@ async function loadBranchOptions(projectId: string): Promise<void> {
   commitOptions.value = []
   try {
     const refs = await scope.run(()=>listRefs(projectId,scope.requestOptions))
-    if (scope.active() && can("run.start",projectId,true) && seq === referenceLoadSeq && triggerLoadReferences) branchOptions.value = [...refs.branches, ...refs.tags]
+    if (scope.active() && can("run.start",projectId,true) && seq === referenceLoadSeq && triggerLoadReferences) {
+      branchOptions.value = [...refs.branches, ...refs.tags]
+      repoBranches.value = refs.branches.map(b => b.name).filter(n => n !== workspaceTargetBranch.value)
+    }
   } catch {
     // 代码管理区未启用(503)或仓库不可达:静默,保持纯文本输入(优雅降级)。
   }
@@ -788,6 +839,7 @@ async function loadRecentBranches(projectId: string): Promise<void> {
 function selectRecentBranch(branch: string): void {
   const projectId = triggerProject.value?.id
   if (!projectId || !can("run.start", projectId, true)) return
+  clearMergeSelection()
   triggerBranchTouched.value = true
   triggerForm.value.branch = branch
   triggerBranchError.value = ''
@@ -840,6 +892,10 @@ function closeTriggerModal(): void {
   if (triggerSubmitting.value) return
   triggerModalOpen.value = false
   triggerProject.value   = null
+  workspaceBranches.value = []
+  repoBranches.value = []
+  selectedMergeBranches.value = []
+  mergeConflict.value = null
   referenceLoadSeq++
   cancelCommitOptions()
 }
@@ -886,16 +942,30 @@ async function handleTriggerSubmit(): Promise<void> {
     }
   }
 
+  const mergeBranches = [...selectedMergeBranches.value]
   triggerSubmitting.value = true
 
   try {
+    const id = triggerProject.value.id
+    if (mergeBranches.length > 0) {
+      const mergeInput: { branches: string[]; params?: Record<string, string> } = { branches: mergeBranches }
+      if (Object.keys(triggerParams.value).length) mergeInput.params = triggerParams.value
+      const result = await scope.run(() => mergeBranchWorkspace(id, mergeInput, scope.requestOptions))
+      if (!can("run.start", id, true) || triggerProject.value?.id !== id) return
+      triggerModalOpen.value = false
+      triggerProject.value = null
+      referenceLoadSeq++
+      cancelCommitOptions()
+      void router.push(`/runs/${result.runId}`)
+      return
+    }
+
     const input: TriggerManualInput = {}
     if (branch) input.branch = branch
     const commit = triggerForm.value.commit.trim()
     if (commit) input.commit = commit
     if (Object.keys(triggerParams.value).length) input.params = triggerParams.value
 
-    const id=triggerProject.value.id
     const run: RunDetail = await scope.run(()=>triggerManual(id,input,scope.requestOptions))
     if(!can("run.start",id,true)||triggerProject.value?.id!==id)return
     triggerModalOpen.value = false
@@ -906,12 +976,23 @@ async function handleTriggerSubmit(): Promise<void> {
   } catch (err) {
     if(!scope.active())return
     if (err instanceof HttpError) {
+      const apiErr = err.apiError as BranchWorkspaceApiError | null
+      if (mergeBranches.length > 0 && err.status === 409 && apiErr?.code === 'merge_conflict') {
+        mergeConflict.value = {
+          branch: apiErr.failedBranch ?? '',
+          paths: Array.isArray(apiErr.conflicts) ? apiErr.conflicts : [],
+        }
+        triggerBanner.value = t('projects.mergeConflictBanner', {
+          branch: apiErr.failedBranch || t('projects.mergeConflictNoBranch'),
+        })
+        return
+      }
       if (err.status === 0) {
         triggerBanner.value = t('projects.errNetwork')
       } else if (err.status === 404) {
         triggerBanner.value = t('projects.triggerErrNotFound')
       } else {
-        triggerBanner.value = err.apiError?.message ?? t('projects.triggerErrStatus', { status: err.status })
+        triggerBanner.value = apiErr?.message ?? t('projects.triggerErrStatus', { status: err.status })
       }
     } else {
       triggerBanner.value = t('projects.triggerErrRetry')
@@ -951,7 +1032,7 @@ const scope=useIdentityRequestScope(()=>{
  createModalOpen.value=false;renameModalOpen.value=false;deleteModalOpen.value=false;triggerModalOpen.value=false
  renamingProject.value=null;deletingProject.value=null;triggerProject.value=null
  inlineCredentialForm.value.secret='';createForm.value={name:'',repoUrl:'',credentialId:'',defaultBranch:'',tags:[]}
- triggerParams.value={};triggerDefs.value=[];branchOptions.value=[];commitOptions.value=[];recentBranches.value=[];triggerBranchTouched.value=false
+ triggerParams.value={};triggerDefs.value=[];branchOptions.value=[];commitOptions.value=[];recentBranches.value=[];triggerBranchTouched.value=false;workspaceBranches.value=[];repoBranches.value=[];selectedMergeBranches.value=[];mergeConflict.value=null
 })
 watch(()=>[createPermission.allowed.value,credentialCreatePermission.allowed.value,
  renamingProject.value?can('project.edit',renamingProject.value.id):true,
@@ -1402,12 +1483,61 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
           </svg>
           {{ triggerBanner }}
         </div>
+        <div v-if="mergeConflict" class="banner banner--error modal-banner merge-conflict" role="alert">
+          <div>
+            <strong>{{ t('projects.mergeConflictTitle') }}</strong>
+            <p>{{ t('projects.mergeConflictUnchanged', { branch: workspaceTargetBranch }) }}</p>
+            <ul v-if="mergeConflict.paths.length">
+              <li v-for="p in mergeConflict.paths" :key="p"><code>{{ p }}</code></li>
+            </ul>
+          </div>
+        </div>
 
         <form
           class="modal-form"
           novalidate
           @submit.prevent="handleTriggerSubmit"
         >
+          <!-- Multi-branch workspace -->
+          <div
+            v-if="workspaceBranchList.length || otherBranchList.length || selectedMergeBranches.length"
+            class="field workspace-branches"
+          >
+            <span class="field-label">
+              {{ t('projects.workspaceBranches') }}
+              <span class="field-hint-inline">{{ t('projects.workspaceTarget', { branch: workspaceTargetBranch }) }}</span>
+            </span>
+            <div v-if="workspaceBranchList.length" class="branch-group">
+              <span class="branch-group-label">{{ t('projects.workspaceCurrentBranches') }}</span>
+              <div class="branch-checks">
+                <label v-for="b in workspaceBranchList" :key="`work-${b}`" class="branch-check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedMergeBranches.includes(b)"
+                    :disabled="triggerSubmitting"
+                    @change="toggleMergeBranch(b)"
+                  />
+                  <code>{{ b }}</code>
+                </label>
+              </div>
+            </div>
+            <div v-if="otherBranchList.length" class="branch-group">
+              <span class="branch-group-label">{{ t('projects.workspaceOtherBranches') }}</span>
+              <div class="branch-checks">
+                <label v-for="b in otherBranchList" :key="`other-${b}`" class="branch-check">
+                  <input
+                    type="checkbox"
+                    :checked="selectedMergeBranches.includes(b)"
+                    :disabled="triggerSubmitting"
+                    @change="toggleMergeBranch(b)"
+                  />
+                  <code>{{ b }}</code>
+                </label>
+              </div>
+            </div>
+            <span class="field-hint">{{ t('projects.workspaceMergeHint') }}</span>
+          </div>
+
           <!-- Branch -->
           <div class="field">
             <label class="field-label" for="trigger-branch">
@@ -1426,7 +1556,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               :disabled="triggerSubmitting"
               :aria-invalid="triggerBranchError ? 'true' : undefined"
               :aria-describedby="triggerBranchError ? 'trigger-branch-err' : undefined"
-              @input="triggerBranchTouched = true; onTriggerBranchInput()"
+              @input="triggerBranchTouched = true; clearMergeSelection(); onTriggerBranchInput()"
             />
             <!-- 代码管理区:真实分支/tag 下拉建议(空则纯文本输入,优雅降级) -->
             <datalist id="trigger-branch-options">
@@ -1473,7 +1603,7 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               :placeholder="t('projects.commitPlaceholder')"
               autocomplete="off"
               list="trigger-commit-options"
-              :disabled="triggerSubmitting"
+              :disabled="triggerSubmitting || selectedMergeBranches.length > 0"
             />
             <!-- 代码管理区:当前分支最近 commit 下拉建议(短 sha — 首行说明) -->
             <datalist id="trigger-commit-options">
@@ -1525,7 +1655,15 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
               <svg v-else width="13" height="13" viewBox="0 0 24 24" fill="none" aria-hidden="true">
                 <polygon points="5 3 19 12 5 21 5 3" fill="currentColor"/>
               </svg>
-              {{ triggerSubmitting ? t('projects.triggering') : t('projects.runNow') }}
+              {{
+                triggerSubmitting
+                  ? (selectedMergeBranches.length
+                      ? t('projects.merging')
+                      : t('projects.triggering'))
+                  : (selectedMergeBranches.length
+                      ? t('projects.mergeAndDeploy')
+                      : t('projects.runNow'))
+              }}
             </button>
           </div>
         </form>
@@ -3114,6 +3252,50 @@ defineExpose({ openCreateModal, openTriggerModal, loadProjects })
 .recent-branch:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+/* multi-branch workspace selector */
+.workspace-branches {
+  gap: 8px;
+}
+
+.branch-group {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.branch-group-label {
+  font-size: 0.76rem;
+  color: var(--color-dim);
+}
+
+.branch-checks {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.branch-check {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font-size: 0.8rem;
+  cursor: pointer;
+}
+
+.branch-check input {
+  accent-color: var(--color-primary);
+}
+
+.merge-conflict ul {
+  margin: 6px 0 0;
+  padding-left: 18px;
+  font-size: 0.8rem;
+}
+
+.merge-conflict p {
+  margin: 4px 0 0;
 }
 
 /* Select / dropdown */

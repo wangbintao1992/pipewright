@@ -347,4 +347,5 @@ sudo chown -R root:root /var/lib/pipewright
 ## 10. 相关文档
 
 - [多分支集成与自动合并](integration-branches.md)
+- [多分支工作区](branch-workspace.md)
 - [指向自有仓库的内置升级流程](self-update-from-fork.md)
