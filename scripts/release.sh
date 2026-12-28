@@ -82,7 +82,7 @@ BRANCH="$(git rev-parse --abbrev-ref HEAD)"
 # 部分是网络/代理环境会阻断 github.com:22;探测失败后改用 HTTPS + gh 凭据。
 HTTPS_URL="https://github.com/$REPO.git"
 USE_HTTPS=0
-if ! GIT_SSH_COMMAND='ssh -o BatchMode=yes -o ConnectTimeout=10' git ls-remote --exit-code origin HEAD >/dev/null 2>&1; then
+if ! GIT_SSH_COMMAND="${GIT_SSH_COMMAND:-ssh -o BatchMode=yes -o ConnectTimeout=10}" git ls-remote --exit-code origin HEAD >/dev/null 2>&1; then
   warn "无法通过 SSH 访问 origin,改用 HTTPS(gh 凭据)"
   USE_HTTPS=1
 fi
